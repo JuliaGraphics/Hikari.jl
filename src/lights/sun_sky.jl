@@ -410,8 +410,11 @@ function sunsky_sun_rgb(direction::AbstractVector{<:Real}; intensity::Real = 1f0
     return RGB{Float32}(s * max(rgb[1], 0f0), s * max(rgb[2], 0f0), s * max(rgb[3], 0f0))
 end
 
-"How far below the horizon (as -z of the direction, ~4.6°) the baked sky fades into the ground colour."
-const HORIZON_FADE = 0.08f0
+"""
+How far below the horizon (as -z of the direction) a `resolution`² map fades the sky into the ground
+colour: three texels, as a texel of the equal-area map spans about √(4π)/resolution (~1.2° at 512²).
+"""
+horizon_fade(resolution::Integer) = 3 * sqrt(4f0 * Float32(π)) / resolution
 
 """
     sunsky_to_envlight(; direction, intensity=1f0, turbidity=2.5f0, ...) -> (EnvironmentLight, SunLight)
@@ -457,11 +460,10 @@ function sunsky_to_envlight(;
 
     # Bake sky to equal-area octahedral map
     sky_data = Matrix{RGBSpectrum}(undef, resolution, resolution)
+    sky_values = Vector{Float64}(undef, n_lambda)
+    fade_depth = horizon_fade(resolution)
 
-    # Rows are independent: baking them on all threads takes the bake from
-    # ~300 ms to ~20 ms, which is what a moving sun costs per frame.
-    Threads.@threads for v_idx in 1:resolution
-        sky_values = Vector{Float64}(undef, n_lambda)
+    for v_idx in 1:resolution
         for u_idx in 1:resolution
             uv = Point2f((u_idx - 0.5f0) / resolution, (v_idx - 0.5f0) / resolution)
 
@@ -472,7 +474,7 @@ function sunsky_to_envlight(;
             # degrees. A hard step there runs along the octahedral map's diagonals, and its texel
             # staircase drew the horizon as a bright sawtooth band (dusk stills and raster views).
             below = wi[3] <= 0f0
-            fade = below ? clamp(-wi[3] / HORIZON_FADE, 0f0, 1f0) : 0f0
+            fade = below ? clamp(-wi[3] / fade_depth, 0f0, 1f0) : 0f0
             if below && (!ground_enabled || fade >= 1f0)
                 sky_data[v_idx, u_idx] = ground_enabled ? ground_albedo * 0.3f0 : RGBSpectrum(0f0)
                 continue
