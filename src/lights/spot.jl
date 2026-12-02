@@ -29,8 +29,6 @@ struct SpotLight{S<:Spectrum} <: Light
                l.cos_falloff_start, hidden)
 end
 
-# Spot lights are delta lights (emit from a single point)
-is_δ_light(::Type{<:SpotLight}) = true
 
 """
     SpotLight(position, target, intensity, cone_angle, falloff_angle; scale=1f0)

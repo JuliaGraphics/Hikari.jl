@@ -267,14 +267,12 @@ function update_material!(scene::Scene, handle::SceneHandle, material::Material;
         emission === nothing || error("adding mesh emission requires rebuilding its face emitters")
         return update_material!(scene, handle.interface, material)
     end
+    refs = IdDict()
     lights = map(handle.area_lights) do key
         old = scene.lights[key]
-        Le = emission === nothing ? old.Le :
-            emission.Le isa Texture && !emission.Le.isconst ? emission.Le :
-            face_emission!(IdDict(), scene.lights, emission.Le)
-        DiffuseAreaLight(old.vertices, old.normal, old.area, old.uv, Le,
-            emission === nothing ? 0f0 : emission.scale,
-            emission === nothing ? old.two_sided : emission.two_sided, old.hidden)
+        emission === nothing && return DiffuseAreaLight(old, (old.Le, old.image), 0f0, old.two_sided)
+        return DiffuseAreaLight(old, face_emission!(refs, scene.lights, emission.Le, old.image),
+                                emission.scale, emission.two_sided)
     end
     update_face_area_lights!(scene, handle.area_lights, lights)
     update_material!(scene, handle.interface, material)
@@ -328,28 +326,32 @@ function Base.delete!(scene::Scene, handle::SceneHandle)
     return deleted
 end
 
-# The emitted radiance a face's light stores.
-#
-# An image texture goes into the lights set ONCE, and every face's light holds
-# the same `TextureRef`, so `arealight_Le` looks the image up at the hit's uv
-# (pbrt-v4's image area light). It used to be sampled at each face centroid,
-# which turned a two-triangle emissive quad into two flat colours. `refs` maps
-# each texture to its stored ref, so the per-face path does not upload one copy
-# per face either.
-function face_emission!(refs::IdDict, lights, Le::Texture)
-    Le.isconst && return Le.constval
-    return get!(() -> Raycore.maybe_convert_field(lights, Le), refs, Le)
+"""
+    face_emission!(refs, lights, Le, image = Int32(0)) -> (Le::RGBSpectrum, image::Int32)
+
+What a face's light emits, as `DiffuseAreaLight`'s `Le` and `image`: a constant, or an image.
+
+An image goes into the light set `lights` ONCE, over its texture `image` if that is not 0, and
+every face's light holds the same index, so `arealight_Le` looks the image up at the hit's uv
+(pbrt-v4's image area light). It used to be sampled at each face centroid, which turned a
+two-triangle emissive quad into two flat colours. `refs` holds the images stored so far, so the
+per-face path does not upload one copy per face either.
+"""
+function face_emission!(refs::IdDict, lights, Le::Texture, image::Int32 = Int32(0))
+    Le.isconst && return (_th_spectrum(Le.constval), Int32(0))
+    return get!(refs, (Le, image)) do
+        (RGBSpectrum(1f0), light_texture!(lights, LIGHT_IMAGES, map(_th_spectrum, Le.data), image))
+    end
 end
 # A constant emission is a handle; area lights are always specified as constants
 # in pbrt (`AreaLightSource "diffuse" "rgb L"`), so `const_spectrum` errors
 # loudly rather than silently registering a black light if that ever changes.
-face_emission!(refs::IdDict, lights, Le::TexHandle) = const_spectrum(Le)
-face_emission!(refs::IdDict, lights, Le) = Le
+face_emission!(::IdDict, lights, Le::TexHandle, ::Int32 = Int32(0)) = (const_spectrum(Le), Int32(0))
+face_emission!(::IdDict, lights, Le::RGBSpectrum, ::Int32 = Int32(0)) = (Le, Int32(0))
 
 # A constant that emits nothing registers no light. An image might be dark at
 # one face and bright at the next, so every face of it keeps its light.
-emits_nothing(Le::RGBSpectrum) = luminance(Le) < 1f-4
-emits_nothing(Le) = false
+emits_nothing((Le, image)::Tuple{RGBSpectrum, Int32}) = image == Int32(0) && luminance(Le) < 1f-4
 
 # ============================================================================
 # build_face_meta — constructs TriangleMeta per face, registers area lights
@@ -414,24 +416,14 @@ face_material(mat_idx::UInt32, ::Int) = mat_idx
 face_material(mat_indices::AbstractVector{UInt32}, face_i::Int) = mat_indices[face_i]
 
 function update_face_area_lights!(scene, keys, lights)
-    uploaded = Dict{Any, Any}()
-    for (key, light) in zip(keys, lights)
-        old = scene.lights[key]
-        texturekey = old.Le isa Raycore.TextureRef ? (typeof(old.Le), old.Le.idx) : nothing
-        Le = texturekey === nothing ? light.Le : get(uploaded, texturekey, light.Le)
-        replacement = DiffuseAreaLight(light.vertices, light.normal, light.area, light.uv,
-            Le, light.scale, light.two_sided, light.hidden)
-        Raycore.update!(scene.lights, key, replacement)
-        texturekey === nothing || (uploaded[texturekey] = scene.lights[key].Le)
-    end
+    foreach((key, light) -> Raycore.update!(scene.lights, key, light), keys, lights)
     return nothing
 end
 
 function disable_face_area_lights!(scene, keys)
     for key in keys
         old = scene.lights[key]
-        Raycore.update!(scene.lights, key, DiffuseAreaLight(old.vertices, old.normal,
-            old.area, old.uv, old.Le, 0f0, old.two_sided, old.hidden))
+        Raycore.update!(scene.lights, key, DiffuseAreaLight(old, (old.Le, old.image), 0f0, old.two_sided))
     end
     isempty(keys) || notify_lights_changed(scene)
     return nothing
@@ -461,10 +453,10 @@ end
 
 """
 The area light of triangle `face` of `mesh` (`verts` its coordinates), emitting `Le`
-as `emission` says and hidden from the ray types `hidden`; `nothing` for a degenerate
-face. Without UVs the face takes (0, 0), (1, 0), (1, 1).
+(`face_emission!`) as `emission` says and hidden from the ray types `hidden`; `nothing`
+for a degenerate face. Without UVs the face takes (0, 0), (1, 0), (1, 1).
 """
-function face_area_light(mesh, verts, face, Le, emission, hidden::UInt8)
+function face_area_light(mesh, verts, face, Le::Tuple{RGBSpectrum, Int32}, emission, hidden::UInt8)
     vs = SVector(Point3f(verts[face[1]]), Point3f(verts[face[2]]), Point3f(verts[face[3]]))
     face_uv = hasproperty(mesh, :uv) ?
         SVector(Point2f(mesh.uv[face[1]]), Point2f(mesh.uv[face[2]]), Point2f(mesh.uv[face[3]])) :
@@ -472,7 +464,7 @@ function face_area_light(mesh, verts, face, Le, emission, hidden::UInt8)
     cross_product = Vec3f(vs[2] - vs[1]) × Vec3f(vs[3] - vs[1])
     twice_area = norm(cross_product)
     twice_area < 1f-10 && return nothing
-    return DiffuseAreaLight(vs, Raycore.Normal3f(cross_product / twice_area), 0.5f0 * twice_area, face_uv, Le,
+    return DiffuseAreaLight(vs, Raycore.Normal3f(cross_product / twice_area), 0.5f0 * twice_area, face_uv, Le...,
                             emission.scale, emission.two_sided, hidden)
 end
 
@@ -480,11 +472,11 @@ end
 function register_face_area_lights!(scene, mesh, face_meta, mat_idx::UInt32, emission; area_lights=SetKey[],
                                     hidden::UInt8=0x00)
     verts = GeometryBasics.coordinates(mesh)
-    # Every face of this mesh shares `emission`, so the emitted-radiance type is
-    # fixed and the staging vector can be concrete.
-    Le = !isempty(area_lights) && emission.Le isa Texture && !emission.Le.isconst ?
-        emission.Le : face_emission!(IdDict(), scene.lights, emission.Le)
-    lights = DiffuseAreaLight{typeof(Le)}[]
+    # Every face of this mesh shares `emission`. A rebuild handed the mesh's lights
+    # writes an image over theirs.
+    image = isempty(area_lights) ? Int32(0) : scene.lights[first(area_lights)].image
+    Le = face_emission!(IdDict(), scene.lights, emission.Le, image)
+    lights = DiffuseAreaLight[]
     emissive_faces = Int[]
 
     for (i, face) in enumerate(GeometryBasics.faces(mesh))
@@ -505,8 +497,6 @@ function register_face_area_lights!(scene, mesh, face_meta,
                                     mat_indices::AbstractVector{UInt32},
                                     materials::AbstractVector{<:Material}; hidden::UInt8=0x00)
     verts = GeometryBasics.coordinates(mesh)
-    # Faces may carry different materials here, so the emitted-radiance type is
-    # not fixed across the mesh; `Raycore.append!` groups by stored type anyway.
     lights = DiffuseAreaLight[]
     emissive_faces = Int[]
     refs = IdDict()

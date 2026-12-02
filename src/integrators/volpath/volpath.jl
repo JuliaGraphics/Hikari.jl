@@ -734,10 +734,11 @@ end
 
 """
 Whether a ray can reach anything that emits: a light that is not a point or a direction (an
-area light, the sky), or a material's own emission (`emits`).
+area light, the sky), or a material's own emission (`emits`). Of the lights, the host's set:
+what kind a light is is in its value, not its type.
 """
-@inline emission_reachable(lights::Raycore.StaticMultiTypeSet, materials::Raycore.StaticMultiTypeSet) =
-    reduce(|, map(v -> !is_δ_light(eltype(v)), lights.data); init = false) ||
+emission_reachable(lights::Raycore.MultiTypeSet, materials::Raycore.StaticMultiTypeSet) =
+    !isempty(lights.data_vectors[DiffuseAreaLight]) || any(l -> !is_δ_light(l.kind), flat_lights(lights)) ||
     reduce(|, map(v -> emits(eltype(v)), materials.data); init = false)
 
 """Whether a ray can pass a surface without scattering: an interface without a material."""
@@ -838,7 +839,7 @@ function rebuild_render_state!(vp::VolPath, scene::AbstractScene, film::Film,
                    vp.max_component_value, vp.max_depth;
                    has_media = has_media,
                    has_lights = length(lights) > 0,
-                   emitters_reachable = emission_reachable(lights, materials),
+                   emitters_reachable = emission_reachable(scene.lights, materials),
                    crossings = has_crossings(media_interfaces))
     # The typed handle to what the plans just made. The union names the camera
     # types a sample can be rendered with; another is a plan the field cannot

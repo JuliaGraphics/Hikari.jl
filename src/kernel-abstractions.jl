@@ -99,20 +99,6 @@ function Adapt.adapt_structure(to, env::Hikari.EnvironmentMap)
     )
 end
 
-# EnvironmentLight - adapt env_map
-function Adapt.adapt_structure(to, light::Hikari.EnvironmentLight)
-    Hikari.EnvironmentLight(
-        Adapt.adapt(to, light.env_map),
-        light.scale,
-        light.hidden
-    )
-end
-
-# Bitstype lights - no adaptation needed
-Adapt.adapt_structure(to, light::Hikari.PointLight) = light
-Adapt.adapt_structure(to, light::Hikari.AmbientLight) = light
-Adapt.adapt_structure(to, light::Hikari.DirectionalLight) = light
-Adapt.adapt_structure(to, light::Hikari.SunLight) = light
 
 
 

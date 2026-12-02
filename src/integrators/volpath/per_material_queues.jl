@@ -376,7 +376,8 @@ function values_set(@nospecialize(materials::StaticMultiTypeSet), @nospecialize(
     D, X = typeof(materials).parameters
     data = (findfirst(V -> eltype(V) === T, D.parameters),)
     families = program_families(T)
-    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by_values(eltype(eltype(A)), families))
+    textures = Tuple(i for (i, A) in enumerate(X.parameters) if
+                     read_by_values(eltype(eltype(A)), families) && holds(materials, i))
     return Raycore.setview(materials, data, textures)
 end
 
@@ -399,11 +400,12 @@ function closure_set(@nospecialize(materials::StaticMultiTypeSet))
         # kernel needs only its program and lookup tables; unrelated image or
         # procedural array types must not change its compilation signature.
         textures = Tuple(i for (i, A) in enumerate(X.parameters) if
-            eltype(eltype(A)) === LookupValue || eltype(eltype(A)) === NodeInstr{NodeFeature.CLOSURES})
+            (eltype(eltype(A)) === LookupValue || eltype(eltype(A)) === NodeInstr{NodeFeature.CLOSURES}) &&
+            holds(materials, i))
         return Raycore.setview(materials, data, textures)
     end
     families = (NodeFeature.CLOSURES, Iterators.flatten(alpha_families(types[i]) for i in data)...)
-    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families))
+    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families) && holds(materials, i))
     return Raycore.setview(materials, data, textures)
 end
 
@@ -434,7 +436,7 @@ function shade_set(@nospecialize(materials::StaticMultiTypeSet), @nospecialize(T
     types = map(eltype, D.parameters)
     data = Tuple(i for (i, M) in enumerate(types) if M === T || may_cut(M))
     families = (program_families(T)..., Iterators.flatten(alpha_families(types[i]) for i in data)...)
-    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families))
+    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families) && holds(materials, i))
     return Raycore.setview(materials, data, textures)
 end
 
@@ -456,9 +458,16 @@ function cut_set(@nospecialize(materials::StaticMultiTypeSet))
     data = Tuple(i for (i, M) in enumerate(types) if may_cut(M))
     isempty(data) && return Raycore.setview(materials, (), ())
     families = Tuple(Iterators.flatten(alpha_families(types[i]) for i in data))
-    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families))
+    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families) && holds(materials, i))
     return Raycore.setview(materials, data, textures)
 end
+
+"""
+Whether texture slot `i` of `materials` holds a texture. A scene's sets have slots for the usual
+kinds of texture from the start (`Scene`); a view leaves out the empty ones, so a kernel does
+not read, and is not compiled for, a kind of texture its scene has none of.
+"""
+holds(materials::StaticMultiTypeSet, i::Int) = !isempty(materials.textures[i])
 
 # ─────────────────────────────────────────────────────────────────────────────
 # enqueue_surface_hit! — the hit's index into its material slot's segment

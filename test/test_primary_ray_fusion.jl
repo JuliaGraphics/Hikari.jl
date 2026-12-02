@@ -13,9 +13,9 @@ using Test, Hikari, Mantle, GeometryBasics, Raycore
     end
 end
 
-function unfused_sample_plan(vp)
+function unfused_sample_plan(vp, scene)
     state, adapted, pr = vp.state, vp.adapted, vp.perrun
-    reachable = Hikari.emission_reachable(adapted.lights, adapted.materials)
+    reachable = Hikari.emission_reachable(scene.lights, adapted.materials)
     refs = Hikari.render_refs(adapted.accel, adapted.media_interfaces, adapted.media,
         adapted.materials, adapted.lights, pr.camera, pr.initial_medium,
         pr.filter_params, vp.filter_sampler_gpu, pr.sample_idx, vp.regularize,
@@ -57,7 +57,7 @@ end
             actual = Array(film.framebuffer)
             @test any(c -> c.r > 0f0 || c.g > 0f0 || c.b > 0f0, actual)
             @test any(pp -> pp.pass.name == "primary", vp.state.plans.sample.passes)
-            reference = unfused_sample_plan(vp)
+            reference = unfused_sample_plan(vp, scene)
             Hikari.clear!(vp)
             Hikari.resetsamples!(vp.perrun)
             for _ in 1:(vp.samples_per_pixel ÷ vp.state.sobol_rng.lanes)

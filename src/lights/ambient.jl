@@ -8,12 +8,6 @@ AmbientLight{S}(i::S, scale::Float32) where S<:Spectrum = AmbientLight{S}(i, sca
 AmbientLight(i::S, scale::Float32) where S<:Spectrum = AmbientLight{S}(i, scale)
 AmbientLight(l::AmbientLight{S}, hidden::UInt8) where S<:Spectrum = AmbientLight{S}(l.i, l.scale, hidden)
 
-# Ambient lights are infinite (emit from all directions)
-is_infinite_light(::AmbientLight) = true
-is_infinite_light(::Type{<:AmbientLight}) = true
-# …and it is VISIBLE along an escaped ray, unlike a directional light.
-paints_escaped_rays(::AmbientLight) = true
-paints_escaped_rays(::Type{<:AmbientLight}) = true
 
 """
     AmbientLight(rgb::RGB{Float32})
