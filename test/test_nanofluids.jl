@@ -116,6 +116,20 @@ end
         @test reinterpret(Float64, buffer[Hikari.MAP_OFFSET+88:Hikari.MAP_OFFSET+95])[1] ≈ Float64(tree.voxel)
         native = Hikari.NanoVDBMedium(path; majorant_res=Vec3i(4, 4, 4))
         @test maximum(abs.([Hikari.sample_nanovdb_density(native, nothing, p) for p in points] .- expected)) <= 2f-6
+        # Compare all stencil corners to independent lookups through the
+        # original NanoVDB layout at leaf boundaries and outside the grid.
+        metadata = Hikari.extract_nanovdb_metadata(native.buffer)
+        coordinates = Int32[-4097, -9, -1, 0, 6, 7, 8, 14, 15, 16, 4095]
+        GC.@preserve native begin
+            ptr = pointer(native.buffer)
+            for x in coordinates, y in coordinates, z in coordinates
+                corners = ntuple(Val(8)) do i
+                    dx, dy, dz = Int32((i - 1) >> 2), Int32(((i - 1) >> 1) & 1), Int32((i - 1) & 1)
+                    Hikari.nanovdb_get_value_raw(native.buffer, metadata, (x + dx, y + dy, z + dz))
+                end
+                @test Hikari.nanovdb_stencil(native, ptr, (x, y, z)) === corners
+            end
+        end
         Hikari.save_nanovdb(path, tree; name="temperature", gridclass=0)
         buffer, _ = Hikari.parse_nanovdb_buffer(path)
         @test String(buffer[41:51]) == "temperature"
