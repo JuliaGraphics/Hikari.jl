@@ -33,9 +33,11 @@ end
 @inline world_radius(scene::Scene) = scene.bounds[][2].r
 
 """
-    Scene(; backend=Mantle.defaultbackend())
+    Scene(; backend=Mantle.defaultbackend(), procedural=false, hw_accel=procedural)
 
 Create an empty mutable Scene for incremental construction.
+Use `procedural=true` to trace level sets. Use `hw_accel=false` to force
+software traversal for that scene.
 
 # Example
 ```julia
@@ -55,8 +57,13 @@ sync!(scene)  # Build acceleration structure
 default_accel(backend, ::Val{false}) = TLAS(backend; primtype = Raycore.Triangle{TriangleMeta})
 # Val{true} defined in hw-rt.jl -> HWTLAS(backend) for any HW-capable backend
 
-function Scene(; backend=Mantle.defaultbackend(), accel=nothing, hw_accel::Bool=false)
-    tlas = accel !== nothing ? accel : default_accel(backend, Val(hw_accel))
+scene_accel(backend, hardware, ::Val{false}) = default_accel(backend, Val(hardware))
+scene_accel(backend, hardware, ::Val{true}) =
+    Mantle.procedural_accel(backend, Raycore.Triangle{TriangleMeta}; hardware)
+
+function Scene(; backend=Mantle.defaultbackend(), accel=nothing, procedural::Bool=false,
+                hw_accel::Bool=procedural)
+    tlas = accel !== nothing ? accel : scene_accel(backend, hw_accel, Val(procedural))
     lights = MultiTypeSet(backend)
     materials = MultiTypeSet(backend)
     media = MultiTypeSet(backend)
@@ -64,8 +71,9 @@ function Scene(; backend=Mantle.defaultbackend(), accel=nothing, hw_accel::Bool=
     Scene(lights, tlas, materials, media, media_interfaces, Ref((Bounds3(), Sphere(Point3f(0), 0f0))))
 end
 
-function Scene(mesh_material_pairs::Vector{<:Tuple}; lights = (), backend = Mantle.defaultbackend(), accel = nothing, hw_accel::Bool=false)
-    scene = Scene(; backend=backend, accel=accel, hw_accel=hw_accel)
+function Scene(mesh_material_pairs::Vector{<:Tuple}; lights=(), backend=Mantle.defaultbackend(),
+                accel=nothing, procedural::Bool=false, hw_accel::Bool=procedural)
+    scene = Scene(; backend, accel, procedural, hw_accel)
     for light in lights
         push!(scene, light)
     end
@@ -391,7 +399,7 @@ Invariants for callers (see the accel's `sync!` docstrings for detail):
   mutate CPU bookkeeping and mark state dirty. Pair any follow-up
   release of transitively-owned resources with a `sync!` call.
 """
-function sync!(scene::Scene{<:TLAS})
+function sync!(scene::Scene{<:Union{TLAS,Mantle.SoftwareTLAS}})
     # Whether this sync! is about to change anything — the flag Raycore.sync!
     # consumes. Only a sync! that did work invalidates plans; the no-op kind is
     # meant to be called liberally. `transforms_dirty` is deliberately NOT here:

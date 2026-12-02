@@ -52,9 +52,13 @@ end
 
 "The grid at index-space point `q`, trilinear, as seen from leaf `leaf` (see `bandvalue`)."
 @inline function bandsample(t::NanoTree, words, leaf::Int32, origin::Vec{3,Int32}, q::Vec3f)
+    return bandsample(i -> bandvalue(t, words, leaf, origin, i), q)
+end
+
+@inline function bandsample(fetch::F, q::Vec3f) where {F}
     i = floor.(Int32, q)
     f = q - Vec3f(i)
-    at(a, b, c) = bandvalue(t, words, leaf, origin, i + Vec{3,Int32}(a, b, c))
+    at(a, b, c) = fetch(i + Vec{3,Int32}(a, b, c))
     x00 = at(0, 0, 0) * (1f0 - f[1]) + at(1, 0, 0) * f[1]
     x10 = at(0, 1, 0) * (1f0 - f[1]) + at(1, 1, 0) * f[1]
     x01 = at(0, 0, 1) * (1f0 - f[1]) + at(1, 0, 1) * f[1]
@@ -66,7 +70,7 @@ end
 The level set as the traversal sees it: the grid, the leaf (first word) and index-space
 corner of each box, the medium interface every hit carries, which way the values run.
 """
-struct LevelSetElements{T<:NanoTree,L<:AbstractVector{Int32},O<:AbstractVector{Vec{3,Int32}},R}
+struct LevelSetElements{T<:NanoTree,L<:AbstractVector{Int32},O<:AbstractVector{Vec{3,Int32}},R,N}
     tree::T
     leaves::L           # box i's leaf, its first word
     origins::O          # box i's leaf's index-space corner
@@ -76,8 +80,24 @@ struct LevelSetElements{T<:NanoTree,L<:AbstractVector{Int32},O<:AbstractVector{V
     region::R
     tile::Float32
     opaque::Bool        # the interface stops shadow rays (see `opaque`)
+    neighbors::N        # optional leaf addresses for trilinear footprints at box edges
 end
 Adapt.@adapt_structure LevelSetElements
+
+@inline levelset_value(::Nothing, box, tree, leaf, origin, i) =
+    bandvalue(tree, tree.words, leaf, origin, i)
+
+@inline function levelset_value(neighbors, box, tree, leaf, origin, i)
+    local_index = i - origin
+    dx, dy, dz = local_index .>> Int32(3)
+    # A crossing is inside its leaf box. Even the gradient's +/- half-voxel
+    # offsets can fetch at most one neighboring leaf on each axis.
+    slot = (box - Int32(1)) * Int32(27) + Int32(9) * dx + Int32(3) * dy + dz + Int32(14)
+    adjacent = @inbounds neighbors[slot]
+    coord = adjacent < 0 ? clamp.(local_index, Int32(0), Int32(7)) : local_index
+    start = adjacent < 0 ? leaf : adjacent
+    return wordfloat(tree.words, start + NT_LEAF_VALUES + leaf_coord_to_offset(Tuple(coord)))
+end
 
 "The traversal's running best hit: its `t` and where it is, in object space."
 struct LevelSetHit
@@ -92,7 +112,6 @@ end
 
 @inline function procedural_candidate(e::LevelSetElements, best::LevelSetHit, q)
     t = e.tree
-    words = t.words
     ro, rd = candidate_object_ray(q)
     # New names, not `o, d` reassigned: the closure `f` below captures them, and a
     # captured variable assigned twice is boxed, which the device cannot type.
@@ -103,7 +122,8 @@ end
     lo = t.lo + Vec3f(origin) * t.voxel
     hi = lo + Vec3f(8f0 * t.voxel)
     len = sqrt(sum(abs2, d))
-    ta = 2f-3 / len; tb = best.t
+    ta = max(2f-3 / len, Mantle.candidate_t_min(q))
+    tb = min(best.t, Mantle.candidate_t_max(q))
     for a in 1:3
         if abs(d[a]) < 1f-12
             (o[a] < lo[a] || o[a] > hi[a]) && return best
@@ -113,7 +133,8 @@ end
         end
     end
     ta < tb || return best
-    f(s) = bandsample(t, words, leaf, origin, indexspace(t, o + s * d)) - e.iso
+    fetch(i) = levelset_value(e.neighbors, box, t, leaf, origin, i)
+    f(s) = bandsample(fetch, indexspace(t, o + s * d)) - e.iso
     dt = 0.5f0 * t.voxel / len
     above = f(ta) > 0f0
     s = ta
@@ -141,16 +162,22 @@ end
 
 "The gradient of the interpolated grid at world point `p`, by central differences half a voxel either way (per metre)."
 @inline function bandgradient(t::NanoTree, words, leaf::Int32, origin::Vec{3,Int32}, p)
-    q = indexspace(t, p)
-    g(a) = bandsample(t, words, leaf, origin, q + 0.5f0 * a) - bandsample(t, words, leaf, origin, q - 0.5f0 * a)
-    return Vec3f(g(Vec3f(1, 0, 0)), g(Vec3f(0, 1, 0)), g(Vec3f(0, 0, 1))) / t.voxel
+    return bandgradient(i -> bandvalue(t, words, leaf, origin, i), indexspace(t, p), t.voxel)
+end
+
+@inline function bandgradient(fetch::F, q, voxel) where {F}
+    g(a) = bandsample(fetch, q + 0.5f0 * a) - bandsample(fetch, q - 0.5f0 * a)
+    return Vec3f(g(Vec3f(1, 0, 0)), g(Vec3f(0, 1, 0)), g(Vec3f(0, 0, 1))) / voxel
 end
 
 @inline function procedural_commit(e::LevelSetElements, best::LevelSetHit, prim_idx, s, empty)
     best.t >= 1f29 && return empty
     p = Point3f(best.x, best.y, best.z)
-    box = Int32(prim_idx)
-    gr = bandgradient(e.tree, e.tree.words, @inbounds(e.leaves[box]), @inbounds(e.origins[box]), p)
+    box = Int32(prim_idx) + Int32(1)
+    leaf = @inbounds e.leaves[box]
+    origin = @inbounds e.origins[box]
+    fetch(i) = levelset_value(e.neighbors, box, e.tree, leaf, origin, i)
+    gr = bandgradient(fetch, indexspace(e.tree, p), e.tree.voxel)
     gl = sqrt(sum(abs2, gr))
     # Out of what the surface encloses: against the values if they rise into it.
     n = gl > 0f0 ? Vec3f((e.rising ? -1f0 : 1f0) * gr / gl) : Vec3f(0, 0, 1)
@@ -235,7 +262,33 @@ function Base.push!(scene::Scene, m::LevelSetSurface, mi::UInt32; transform = Ma
     leaves = Mantle.devicearray(accel.backend, Int32[t.leaf + (l - 1) * NT_LEAF_WORDS for l in keep])
     origins = Mantle.devicearray(accel.backend, org[keep])
     accel.procedural = LevelSetElements(t, leaves, origins, m.iso, m.rising, UInt32(mi), m.region, m.tile,
-                                        opaque(m.interface))
+                                        opaque(m.interface), nothing)
+    return SceneHandle(scene, mi, handle)
+end
+
+function Base.push!(scene::Scene{<:Mantle.SoftwareTLAS}, m::LevelSetSurface, mi::UInt32;
+                    transform = Mat4f(LinearAlgebra.I))
+    transform == Mat4f(LinearAlgebra.I) || throw(ArgumentError("Software level sets require world-space grids"))
+    accel = scene.accel
+    backend = accel.backend
+    t = m.tree
+    keep, org = crossedleaves(t, m.iso)
+    boxes = map(keep) do l
+        lo = t.lo + Vec3f(org[l]) * t.voxel
+        Bounds3(Point3f(lo), Point3f(lo .+ 8f0 * t.voxel))
+    end
+    words = Mantle.readonlyvector(backend, Array(t.words))
+    tree = NanoTree(words, t.upper, t.lower, t.leaf, t.uppers, t.lowers, t.leaves,
+                    t.roottiles, t.lo, t.voxel, t.background, t.imin, t.imax)
+    leaves = Mantle.devicearray(backend, Int32[t.leaf + (l - 1) * NT_LEAF_WORDS for l in keep])
+    origins = Mantle.devicearray(backend, org[keep])
+    offsets = Dict(o => Int32(t.leaf + (i - 1) * NT_LEAF_WORDS) for (i, o) in enumerate(org))
+    neighbors = Int32[get(offsets, org[l] + Vec{3,Int32}(8dx, 8dy, 8dz), Int32(-1))
+        for l in keep for dx in -1:1 for dy in -1:1 for dz in -1:1]
+    payload = LevelSetElements(tree, leaves, origins, m.iso, m.rising, mi, m.region, m.tile,
+        opaque(m.interface), Mantle.devicearray(backend, neighbors))
+    handle = Mantle.push_procedural!(accel, boxes, payload)
+    notify_scene_changed(scene)
     return SceneHandle(scene, mi, handle)
 end
 

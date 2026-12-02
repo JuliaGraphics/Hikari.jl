@@ -682,10 +682,9 @@ function render!(
     # scene. Through `vp.perrun`, typed as a union over the camera type, so
     # the compare is static and boxes nothing; `plans` is `Any`.
     storechanged!(vp.perrun, camera, initial_medium, vp.filter_params)
-    # A wave is one plan: setup, the bounce loop, accumulate. The loop's exit
-    # test runs on the device — `Mantle.repeat!` gated on the ray queue's live
-    # count — so there is no chunking, no host read of that count, and nothing
-    # to wait for between rounds.
+    # A wave runs setup, the bounce loop and accumulation. Ordinary paths use
+    # one plan with a device-side exit test. Other plan types may divide the
+    # same rounds into bounded submissions.
     for _ in 1:(samples ÷ lanes)
         film.iteration_index[] += Int32(lanes)
         runsample!(plans)

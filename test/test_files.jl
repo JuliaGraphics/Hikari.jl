@@ -108,4 +108,5 @@ const TEST_FILES = [
     "test_volpath_state_show.jl",
     "test_volpath_waves.jl",
     "test_oidn.jl",
+    "test_software_levelset.jl",
 ]

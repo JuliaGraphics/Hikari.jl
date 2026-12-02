@@ -371,21 +371,22 @@ end
     bvh_nodes, light_to_bit_trail,
     num_infinite_lights::Int32, num_bvh_lights::Int32, max_depth::Int32,
 )
-    # A medium ray: delta tracking is bounded by the hit and delivers the surface.
-    if has_medium(work.medium_idx)
-        work = prepare_medium_work(work, media)
-        push!(medium_sample_queue, VPMediumSampleWorkItem(work, Raycore.closest_hit_record(accel, work.ray, work.ray_type)))
-        return
-    end
-
     # Every surface is opaque to this ray; a cutout is tested after the hit and,
     # where the ray passes, it goes on along the same line past the hit (Cycles
     # moves `tmin` the same way), so the record stays in the queued ray's parameter.
     # What it passed tints it, the throughput the shading kernel reads with it too.
+    work = prepare_medium_work(work, media)
+    in_medium = has_medium(work.medium_idx)
     ray = work.ray
     tinted = false
     for _ in 1:Int32(16)
         rec = Raycore.closest_hit_record(accel, ray, work.ray_type)
+        # Delta tracking is bounded by the same nearest hit. Keep traversal
+        # common to medium rays and the first surface attempt.
+        if in_medium
+            push!(medium_sample_queue, VPMediumSampleWorkItem(work, rec))
+            return
+        end
         if rec.kind == Raycore.HIT_MISS
             # Surface misses have all their path state here. Evaluate before
             # discarding it rather than contending on a queue and copying it

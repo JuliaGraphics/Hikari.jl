@@ -411,6 +411,10 @@ function camera_arguments(state::VolPathState, @nospecialize(refs), cur::WorkQue
 end
 
 function primary_passes!(g, state::VolPathState, @nospecialize(refs); has_media::Bool, has_lights::Bool)
+    primary_passes!(refs.accel, g, state, refs; has_media, has_lights)
+end
+
+function primary_passes!(accel, g, state::VolPathState, @nospecialize(refs); has_media::Bool, has_lights::Bool)
     cur, nxt = state.ray_queue_a, state.ray_queue_b
     clear_sample_passes!(g, state, cur)
     reset_pass!(g, state, nxt)
@@ -419,6 +423,15 @@ function primary_passes!(g, state::VolPathState, @nospecialize(refs); has_media:
                      Int(state.sobol_rng.pixels) * Int(state.sobol_rng.lanes); group = 64, name = "primary")
     finish_round_passes!(g, state, refs, cur, nxt; has_media, has_lights)
     return g
+end
+
+function primary_passes!(::Mantle.SoftwareAccel, g, state::VolPathState, @nospecialize(refs);
+                         has_media::Bool, has_lights::Bool)
+    cur, nxt = state.ray_queue_a, state.ray_queue_b
+    setup_passes!(g, state, refs, cur)
+    reset_pass!(g, state, nxt)
+    trace_pass!(g, state, refs, cur, nxt)
+    finish_round_passes!(g, state, refs, cur, nxt; has_media, has_lights)
 end
 
 
@@ -580,12 +593,12 @@ end
 
 # Deep curved transport can keep a few paths live for hundreds of rounds.
 # Bound the work in any one GPU submission without reducing the path budget.
-struct ChunkedSamplePlan{S,R,A,C}
+struct ChunkedSamplePlan{S,R,A,C,H}
     setup::S
     rounds::R
     accumulate::A
     counter::C
-    hostcounter::Vector{Int32}
+    hostcounter::H
     batches::Int
 end
 
@@ -645,11 +658,16 @@ function run_sample_plan!(p::ChunkedSamplePlan)
     for batch in 1:p.batches
         batch > 1 && Mantle.run!(p.rounds)
         Mantle.waitidle(p.rounds.graph.dev)
-        copyto!(p.hostcounter,p.counter)
-        p.hostcounter[1]==0 && break
+        sample_finished!(p.hostcounter, p.counter) && break
     end
     Mantle.run!(p.accumulate)
     nothing
+end
+
+sample_finished!(::Nothing, ::Nothing) = false
+function sample_finished!(hostcounter, counter)
+    copyto!(hostcounter, counter)
+    return iszero(hostcounter[1])
 end
 
 """
@@ -723,6 +741,14 @@ function build_plans(backend, state::VolPathState, framebuffer, @nospecialize(re
                      has_media::Bool, has_lights::Bool,
                      emitters_reachable::Bool, crossings::Bool)
     dev = mantle_device(backend)
+    d = sample_rounds(max_depth, emitters_reachable, crossings)
+    sample = record_sample_plan(refs.accel, dev, state, refs, d, max_depth; has_media, has_lights)
+    return VPPlans(framebuffer, perrun, sample,
+                   Mantle.record!(Mantle.Plan(finalize_graph(dev, state, framebuffer))))
+end
+
+function record_sample_plan(accel, dev, state::VolPathState, @nospecialize(refs), d, max_depth;
+                            has_media, has_lights)
     if has_media && max_depth>=128 && max_depth%64==0
         head=Mantle.Graph(dev)
         Mantle.dispatch!(head,vp_next_sample_kernel!,(refs.sample_idx,state.sobol_rng.lanes),1;
@@ -738,17 +764,33 @@ function build_plans(backend, state::VolPathState, framebuffer, @nospecialize(re
         end
         tail=Mantle.Graph(dev)
         accumulate_passes!(tail,state,refs)
-        sample=ChunkedSamplePlan(Mantle.record!(Mantle.Plan(head)),
+        return ChunkedSamplePlan(Mantle.record!(Mantle.Plan(head)),
             Mantle.record!(Mantle.Plan(body)),Mantle.record!(Mantle.Plan(tail)),
-            state.ray_queue_a.size,zeros(Int32,1),cld(sample_rounds(max_depth,emitters_reachable,crossings),64))
-    else
-        g = sample_graph(dev, state, refs, sample_rounds(max_depth, emitters_reachable, crossings);
-                         has_media, has_lights)
-        sample=Mantle.record!(Mantle.Plan(g))
+            state.ray_queue_a.size,zeros(Int32,1),cld(d,64))
     end
-    # Recorded here, once: `run!` submits the recording and never records.
-    return VPPlans(framebuffer, perrun, sample,
-                   Mantle.record!(Mantle.Plan(finalize_graph(dev, state, framebuffer))))
+    g = sample_graph(dev, state, refs, d; has_media, has_lights)
+    return Mantle.record!(Mantle.Plan(g))
+end
+
+function record_sample_plan(::Mantle.SoftwareAccel, dev, state::VolPathState, @nospecialize(refs), d, max_depth;
+                            has_media, has_lights)
+    d < 4 && return record_sample_plan(nothing, dev, state, refs, d, max_depth; has_media, has_lights)
+
+    # Bound consecutive work for software traversal of procedural surfaces. A
+    # pair of rounds returns both queues to where they started, so the body can
+    # be replayed as the camera moves, with all path limits and samples intact.
+    head = Mantle.Graph(dev)
+    Mantle.dispatch!(head, vp_next_sample_kernel!, (refs.sample_idx, state.sobol_rng.lanes), 1;
+                     group=1, name="next sample")
+    primary_passes!(head, state, refs; has_media, has_lights)
+    round_passes!(head, state, refs, state.ray_queue_b, state.ray_queue_a; has_media, has_lights)
+    body = rounds_passes!(Mantle.Graph(dev), state, refs, 2; has_media, has_lights)
+    tail = Mantle.Graph(dev)
+    isodd(d) && rounds_passes!(tail, state, refs, 1; has_media, has_lights)
+    accumulate_passes!(tail, state, refs)
+    return ChunkedSamplePlan(Mantle.record!(Mantle.Plan(head)),
+        Mantle.record!(Mantle.Plan(body)), Mantle.record!(Mantle.Plan(tail)),
+        nothing, nothing, d ÷ 2)
 end
 
 """Every plan of a sample, in the order a sample runs them."""
