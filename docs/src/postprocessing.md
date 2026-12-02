@@ -100,7 +100,7 @@ use 1 while the camera moves. `clear!` resets the guides with the image, so fill
 |:---------|:--------|:--|
 | `Hikari.DenoiseConfig(; iterations = 4, sigma_color = 1, sigma_normal = 64, sigma_depth = 0.1)` | the GPU | an edge-avoiding à-trous wavelet filter; fast enough for every frame of an interactive view |
 | `Hikari.OIDN(; quality = :high, guides = true)` | the CPU | Intel Open Image Denoise's ray tracing network |
-| `OIDNRunner.OIDNDenoiser` | the GPU | the same network, ported to Julia and Mantle in JuliaVision |
+| `OIDNRunner.OIDNDenoiser` | the GPU | the same network, ported to Julia and Mantle in MantleToolbox |
 
 ```@example postprocessing
 render!(film, 4)
@@ -134,7 +134,7 @@ is Intel's official Linux x86-64 build, downloaded as an artifact the first time
 denoised. Each call copies the frame to the host and back.
 
 **OIDNRunner** runs the OIDN network on the GPU from the film's device arrays, with no host copy.
-It lives in JuliaVision, outside Hikari. Its images are width by height, the transpose of a
+It lives in MantleToolbox, outside Hikari. Its images are width by height, the transpose of a
 film's:
 
 ```julia
