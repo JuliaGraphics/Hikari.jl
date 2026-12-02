@@ -718,7 +718,8 @@ function wave_path_limit(budget::Integer)
 end
 # Other GPU allocations can change the reported budget between frames. Keep
 # the original bound for this state instead of repeatedly rebuilding its plans.
-wave_path_limit(vp::VolPath, dev) = vp.state === nothing ? wave_path_limit(dev) : vp.path_limit
+# Typed: a device's budget is not inferable, and an untyped limit made every sample's loop dynamic.
+wave_path_limit(vp::VolPath, dev)::Int = vp.state === nothing ? wave_path_limit(dev) : vp.path_limit
 
 """
     wave_lanes(samples, n_pixels, path_limit=WAVE_PATHS) -> Int
