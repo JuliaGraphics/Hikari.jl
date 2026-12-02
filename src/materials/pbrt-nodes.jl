@@ -370,7 +370,15 @@ struct PbrtBumpGeometry{F}
     filter::F
 end
 PbrtBumpGeometry(dpdu, dndu, dndv) = PbrtBumpGeometry(dpdu, dndu, dndv, nothing)
-@inline pbrt_height_context(sc) = pbrt_height_context(sc.bump.filter, sc.tfc)
+"""
+The bump geometry of the shading context `sc`. A context without one, as an alpha test's, gets a
+flat one: a program's tier (`node_tier`) can compile the pbrt bump nodes into an interpreter whose
+program has none, and those must compile where no bump geometry is.
+"""
+@inline pbrt_bump(sc) = pbrt_bump(sc.bump)
+@inline pbrt_bump(b::PbrtBumpGeometry) = b
+@inline pbrt_bump(::Nothing) = PbrtBumpGeometry(Vec3f(0), Vec3f(0), Vec3f(0))
+@inline pbrt_height_context(sc) = pbrt_height_context(pbrt_bump(sc).filter, sc.tfc)
 @inline pbrt_height_context(::Nothing, fallback) = fallback
 @inline pbrt_height_context(filter::TextureFilterContext, fallback) = filter
 @inline function pbrt_bump_steps(tfc)
@@ -379,7 +387,7 @@ PbrtBumpGeometry(dpdu, dndu, dndv) = PbrtBumpGeometry(dpdu, dndu, dndv, nothing)
     return du == 0.0f0 ? 5.0f-4 : du, dv == 0.0f0 ? 5.0f-4 : dv
 end
 @inline function pbrt_bump_tangents(sc)
-    ts = cross(sc.tfc.n, sc.bump.dpdu)
+    ts = cross(sc.tfc.n, pbrt_bump(sc).dpdu)
     return dot(ts, ts) > 1.0f-16 ? (cross(ts, sc.tfc.n), ts) : coordinate_system(sc.tfc.n)
 end
 @inline function pbrt_shifted_leaf(op, sc)
@@ -404,8 +412,9 @@ end
     du, dv = pbrt_bump_steps(pbrt_height_context(sc))
     ss, ts = pbrt_bump_tangents(sc)
     n = sc.tfc.n
-    dpu = ss + ((hu - h0) / du) * n + h0 * sc.bump.dndu
-    dpv = ts + ((hv - h0) / dv) * n + h0 * sc.bump.dndv
+    bump = pbrt_bump(sc)
+    dpu = ss + ((hu - h0) / du) * n + h0 * bump.dndu
+    dpv = ts + ((hv - h0) / dv) * n + h0 * bump.dndv
     raw = cross(dpu, dpv)
     l = sqrt(dot(raw, raw))
     result = l > 1.0f-10 ? raw / l : n
