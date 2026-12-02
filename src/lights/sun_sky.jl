@@ -431,6 +431,9 @@ by CIE_Y_integral), then to sRGB for storage.
 - `ground_albedo::RGBSpectrum = RGBSpectrum(0.3f0)`: Ground color below horizon
 - `ground_enabled::Bool = true`: Whether to show ground below horizon; without it no light comes from below,
   for scenes that model their own ground
+- `below_horizon::Symbol`: Use `:ground` for a fade into the ground color, `:black` for no light, or
+  `:horizon` to extend the sky color at the same azimuth. Defaults to `:ground` or `:black` based on
+  `ground_enabled`.
 - `resolution::Int = 512`: Resolution of equal-area square map
 
 # Returns
@@ -442,8 +445,12 @@ function sunsky_to_envlight(;
     turbidity::Float32 = 2.5f0,
     ground_albedo::RGBSpectrum = RGBSpectrum(0.3f0),
     ground_enabled::Bool = true,
+    below_horizon::Symbol = ground_enabled ? :ground : :black,
     resolution::Int = 512,
 )
+    below_horizon in (:ground, :black, :horizon) ||
+        throw(ArgumentError("below_horizon must be :ground, :black, or :horizon"))
+    ground_color = ground_albedo * 0.3f0
     dir = normalize(direction)
 
     # Sun elevation = angle above horizon (complement of zenith angle)
@@ -474,12 +481,12 @@ function sunsky_to_envlight(;
             # degrees. A hard step there runs along the octahedral map's diagonals, and its texel
             # staircase drew the horizon as a bright sawtooth band (dusk stills and raster views).
             below = wi[3] <= 0f0
-            fade = below ? clamp(-wi[3] / fade_depth, 0f0, 1f0) : 0f0
-            if below && (!ground_enabled || fade >= 1f0)
-                sky_data[v_idx, u_idx] = ground_enabled ? ground_albedo * 0.3f0 : RGBSpectrum(0f0)
+            fade = below && below_horizon === :ground ? clamp(-wi[3] / fade_depth, 0f0, 1f0) : 0f0
+            if below && (below_horizon === :black || fade >= 1f0)
+                sky_data[v_idx, u_idx] = below_horizon === :ground ? ground_color : RGBSpectrum(0f0)
                 continue
             end
-            wd = below ? normalize(Vec3f(wi[1], wi[2], 1f-4)) : wi   # the sky just above, same azimuth
+            wd = below ? normalize(Vec3f(wi[1], wi[2], 0f0)) : wi
 
             theta = Float64(acos(clamp(wd[3], 0f0, 1f0)))
             # Angle between view direction and sun
@@ -501,7 +508,7 @@ function sunsky_to_envlight(;
                 max(0f0, rgb[1]),
                 max(0f0, rgb[2]),
                 max(0f0, rgb[3]))
-            sky_data[v_idx, u_idx] = below ? sky * (1f0 - fade) + (ground_albedo * 0.3f0) * fade : sky
+            sky_data[v_idx, u_idx] = iszero(fade) ? sky : sky * (1f0 - fade) + ground_color * fade
         end
     end
 
