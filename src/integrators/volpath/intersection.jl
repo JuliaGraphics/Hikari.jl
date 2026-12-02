@@ -520,19 +520,26 @@ last of them.
         t_prev = t_min
         bent_here = false
         new_dir = dir
-        for _ in UInt32(1):min(th.count, UInt32(4))
+        nhits = min(th.count, UInt32(4))
+        more_hits = th.count >= UInt32(4)
+        # Include the final segment in the same loop. Inlining a separate
+        # tail call would duplicate the full volume traversal in the shader.
+        nsegments = nhits + UInt32(!more_hits)
+        for i in UInt32(1):nsegments
+            at_end = i > nhits
             rec = hits[1]
             hits = (Base.tail(hits)..., rec)
-            # The medium up to the surface
+            t_next = at_end ? t_end : rec.t
             if has_medium(current_medium)
                 seg_T, seg_r_u, seg_r_l = compute_transmittance_ratio_tracking(
                     rgb2spec_table, media, current_medium,
-                    Point3f(ray_o + dir * t_prev), dir, rec.t - t_prev, lambda
+                    Point3f(ray_o + dir * t_prev), dir, t_next - t_prev, lambda
                 )
                 T_ray = T_ray * seg_T
                 r_u = r_u * seg_r_u
                 r_l = r_l * seg_r_l
             end
+            at_end && return (T_ray, r_u, r_l, true, dir)
             t_prev = rec.t
             crossed += Int32(1)
 
@@ -592,22 +599,8 @@ last of them.
             end
         end
         bent_here && continue
-        # More hits than were kept: trace on past the last of them.
-        if th.count >= UInt32(4)
-            t_min = nextfloat(th.hits[4].t)
-            continue
-        end
-        # No more surfaces - compute transmittance for remaining distance
-        if has_medium(current_medium)
-            seg_T, seg_r_u, seg_r_l = compute_transmittance_ratio_tracking(
-                rgb2spec_table, media, current_medium,
-                Point3f(ray_o + dir * t_prev), dir, t_end - t_prev, lambda
-            )
-            T_ray = T_ray * seg_T
-            r_u = r_u * seg_r_u
-            r_l = r_l * seg_r_l
-        end
-        return (T_ray, r_u, r_l, true, dir)
+        # All slots were filled: trace on past the last hit.
+        t_min = nextfloat(th.hits[4].t)
     end
 end
 
