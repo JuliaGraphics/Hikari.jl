@@ -310,10 +310,14 @@ The `media` parameter is used to deref TextureRef fields when NanoVDBMedium is s
 Uses pointer(buffer) with as_pointer for type conversion - works on both CPU and GPU.
 """
 @inline @propagate_inbounds function nanovdb_get_value(medium::NanoVDBMedium, media, ijk::NTuple{3, Int32})::Float32
-    # Deref buffer from TextureRef (no-op if already array)
-    buffer = Raycore.deref(media, medium.buffer)
-    # Get pointer to buffer - works for both CPU Vector and GPU CLArray
-    ptr = pointer(buffer)
+    ptr = pointer(Raycore.deref(media, medium.buffer))
+    leaf, value = nanovdb_leaf(medium, ptr, ijk)
+    return nanovdb_leaf_value(ptr, leaf, value, ijk)
+end
+
+# Return the leaf's byte offset, or a negative offset and the constant value
+# stored at the root, upper node, or lower node.
+@inline function nanovdb_leaf(medium::NanoVDBMedium, ptr, ijk::NTuple{3,Int32})::Tuple{Int64,Float32}
     root_offset = medium.root_offset
 
     # 1. Root node lookup (linear search through tiles)
@@ -337,14 +341,14 @@ Uses pointer(buffer) with as_pointer for type conversion - works on both CPU and
 
     if !tile_found
         # Return background value
-        return read_float32(ptr, root_offset + ROOTDATA_BACKGROUND_OFFSET)
+        return (Int64(-1), read_float32(ptr, root_offset + ROOTDATA_BACKGROUND_OFFSET))
     end
 
     # Check if tile has child or is a constant tile
     child_offset = read_int64(ptr, tile_offset + ROOTTILE_CHILD_OFFSET)
     if child_offset == 0
         # Constant tile - return tile value
-        return read_float32(ptr, tile_offset + ROOTTILE_VALUE_OFFSET)
+        return (Int64(-1), read_float32(ptr, tile_offset + ROOTTILE_VALUE_OFFSET))
     end
 
     # 2. Upper internal node (32³)
@@ -356,7 +360,7 @@ Uses pointer(buffer) with as_pointer for type conversion - works on both CPU and
     if !bitmask_is_on(ptr, upper_off + UPPER_CHILDMASK_OFFSET, n_upper)
         # This is a tile value, not a child
         value_off = upper_off + UPPER_TABLE_OFFSET + n_upper * 8
-        return read_float32(ptr, value_off)
+        return (Int64(-1), read_float32(ptr, value_off))
     end
 
     # Get child offset (from upper node's table)
@@ -370,18 +374,19 @@ Uses pointer(buffer) with as_pointer for type conversion - works on both CPU and
     if !bitmask_is_on(ptr, lower_off + LOWER_CHILDMASK_OFFSET, n_lower)
         # This is a tile value, not a child
         value_off = lower_off + LOWER_TABLE_OFFSET + n_lower * 8
-        return read_float32(ptr, value_off)
+        return (Int64(-1), read_float32(ptr, value_off))
     end
 
     # Get child offset
     lower_child_offset = read_int64(ptr, lower_off + LOWER_TABLE_OFFSET + n_lower * 8)
 
-    # 4. Leaf node (8³)
-    leaf_off = lower_off + lower_child_offset
-    n_leaf = leaf_coord_to_offset(ijk)
+    return (lower_off + lower_child_offset, 0f0)
+end
 
-    # Read value from leaf
-    return read_float32(ptr, leaf_off + LEAFDATA_VALUES_OFFSET + n_leaf * 4)
+@inline function nanovdb_leaf_value(ptr, leaf::Int64, value::Float32, ijk::NTuple{3,Int32})::Float32
+    leaf < 0 && return value
+    n_leaf = leaf_coord_to_offset(ijk)
+    return read_float32(ptr, leaf + LEAFDATA_VALUES_OFFSET + n_leaf * Int32(4))
 end
 
 # ============================================================================
@@ -412,6 +417,49 @@ end
 # Trilinear Interpolation
 # ============================================================================
 
+@inline function nanovdb_corner(ijk, bits::Int32)
+    return (ijk[1] + ((bits >> 2) & Int32(1)),
+            ijk[2] + ((bits >> 1) & Int32(1)),
+            ijk[3] + (bits & Int32(1)))
+end
+
+@inline function nanovdb_stencil(medium, ptr, ijk::NTuple{3,Int32})::NTuple{8,Float32}
+    # A corner's three bits select x, y, and z. Only axes whose base
+    # coordinate is the last voxel of a leaf can lead to another leaf.
+    crossed = (Int32((ijk[1] & LEAF_MASK) == LEAF_MASK) << 2) |
+              (Int32((ijk[2] & LEAF_MASK) == LEAF_MASK) << 1) |
+               Int32((ijk[3] & LEAF_MASK) == LEAF_MASK)
+    if crossed == 0
+        leaf, value = nanovdb_leaf(medium, ptr, ijk)
+        leaf < 0 && return ntuple(_ -> value, Val(8))
+        first = leaf + LEAFDATA_VALUES_OFFSET + Int32(4) * leaf_coord_to_offset(ijk)
+        return ntuple(Val(8)) do i
+            offset = (((i - 1) & 4) << 4) | (((i - 1) & 2) << 2) | ((i - 1) & 1)
+            read_float32(ptr, first + 4 * offset)
+        end
+    end
+    # Enumerate subsets of the crossed axes to visit each leaf once. Within
+    # each leaf, enumerate subsets of the remaining axes to fill its corners.
+    local_axes = Int32(7) ⊻ crossed
+    values = ntuple(_ -> 0f0, Val(8))
+    leaf_bits = Int32(0)
+    while true
+        corner_leaf, constant = nanovdb_leaf(medium, ptr, nanovdb_corner(ijk, leaf_bits))
+        local_bits = Int32(0)
+        while true
+            corner = leaf_bits | local_bits
+            v = nanovdb_leaf_value(ptr, corner_leaf, constant, nanovdb_corner(ijk, corner))
+            previous = values
+            values = ntuple(i -> i == corner + Int32(1) ? v : previous[i], Val(8))
+            local_bits = (local_bits - local_axes) & local_axes
+            local_bits == 0 && break
+        end
+        leaf_bits = (leaf_bits - crossed) & crossed
+        leaf_bits == 0 && break
+    end
+    return values
+end
+
 """
     sample_nanovdb_density(medium::NanoVDBMedium, media, p_world::Point3f) -> Float32
 
@@ -434,16 +482,9 @@ The `media` parameter is used to deref TextureRef fields when NanoVDBMedium is s
     fy = p_idx[2] - Float32(iy)
     fz = p_idx[3] - Float32(iz)
 
-    # Sample 8 corners (matching C++ TrilinearSampler::stencil order)
-    # v[i][j][k] where i=x+di, j=y+dj, k=z+dk
-    v000 = nanovdb_get_value(medium, media, (ix, iy, iz))
-    v001 = nanovdb_get_value(medium, media, (ix, iy, iz + Int32(1)))
-    v010 = nanovdb_get_value(medium, media, (ix, iy + Int32(1), iz))
-    v011 = nanovdb_get_value(medium, media, (ix, iy + Int32(1), iz + Int32(1)))
-    v100 = nanovdb_get_value(medium, media, (ix + Int32(1), iy, iz))
-    v101 = nanovdb_get_value(medium, media, (ix + Int32(1), iy, iz + Int32(1)))
-    v110 = nanovdb_get_value(medium, media, (ix + Int32(1), iy + Int32(1), iz))
-    v111 = nanovdb_get_value(medium, media, (ix + Int32(1), iy + Int32(1), iz + Int32(1)))
+    ptr = pointer(Raycore.deref(media, medium.buffer))
+    v000, v001, v010, v011, v100, v101, v110, v111 =
+        nanovdb_stencil(medium, ptr, (ix, iy, iz))
 
     # Trilinear interpolation (matching C++ TrilinearSampler::sample)
     # lerp(a, b, t) = a + t * (b - a)
