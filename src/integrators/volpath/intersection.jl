@@ -492,8 +492,8 @@ last of them.
 @inline function trace_shadow_transmittance(
     accel, media_interfaces, media, materials, rgb2spec_table,
     origin::Point3f, dir::Vec3f, t_max::Float32, lambda::Wavelengths, medium_idx::SetKey,
-    refract::Bool = false, cull_mask::UInt8 = SHADOW_RAYS
-)
+    refract::Bool = false, cull_mask::UInt8 = SHADOW_RAYS, batch::Val{N} = Val(4)
+) where {N}
     # Transmittance and MIS weights following pbrt-v4
     T_ray = SpectralRadiance(1f0)
     r_u = SpectralRadiance(1f0)
@@ -512,7 +512,7 @@ last of them.
 
     while true
         th = Raycore.transparent_hits(accel, Raycore.Ray(o = ray_o, d = dir, t_min = t_min, t_max = t_end),
-                                      cull_mask, Val(4), max_crossed - crossed)
+                                      cull_mask, batch, max_crossed - crossed)
         th.blocked && return blocked
         # Nearest first, each taken from the front of the tuple turned by one: an
         # index that varies would put the tuple in scratch memory on a GPU.
@@ -520,8 +520,8 @@ last of them.
         t_prev = t_min
         bent_here = false
         new_dir = dir
-        nhits = min(th.count, UInt32(4))
-        more_hits = th.count >= UInt32(4)
+        nhits = min(th.count, UInt32(N))
+        more_hits = th.count >= UInt32(N)
         # Include the final segment in the same loop. Inlining a separate
         # tail call would duplicate the full volume traversal in the shader.
         nsegments = nhits + UInt32(!more_hits)
@@ -600,7 +600,7 @@ last of them.
         end
         bent_here && continue
         # All slots were filled: trace on past the last hit.
-        t_min = nextfloat(th.hits[4].t)
+        t_min = nextfloat(last(th.hits).t)
     end
 end
 
@@ -804,12 +804,13 @@ Handles transmissive boundaries (MediumInterface) by tracing through them.
     end
 end
 
-@propagate_inbounds function shadow_contribution(work, rgb2spec_table, accel, media_interfaces, media, materials, lights)
+@propagate_inbounds function shadow_contribution(work, rgb2spec_table, accel, media_interfaces, media, materials, lights,
+                                                batch::Val = Val(4))
     # Trace shadow ray, handling transmissive boundaries and alpha pass-through
     # Returns (T_ray, tr_r_u, tr_r_l, visible) following pbrt-v4's TraceTransmittance
     T_ray, tr_r_u, tr_r_l, visible, out = trace_shadow_transmittance(
         accel, media_interfaces, media, materials, rgb2spec_table,
-        work.ray.o, work.ray.d, work.t_max, work.lambda, work.medium_idx, work.refract, work.cull_mask
+        work.ray.o, work.ray.d, work.t_max, work.lambda, work.medium_idx, work.refract, work.cull_mask, batch
     )
 
     if visible && !is_black(T_ray)
@@ -832,7 +833,8 @@ end
 @kernel inbounds=true function vp_shadow_values_kernel!(values, queue, table, accel, interfaces, media, materials, lights)
     i = @index(Global)
     if i <= queue.size[1]
-        values[i] = shadow_contribution(queue.items[i], table, accel, interfaces, media, materials, lights)
+        # A smaller hit tuple lowers register pressure in the WebGPU traversal.
+        values[i] = shadow_contribution(queue.items[i], table, accel, interfaces, media, materials, lights, Val(2))
     end
 end
 
