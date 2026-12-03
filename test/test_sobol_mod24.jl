@@ -53,6 +53,6 @@ end
     seeds = rand(rng, UInt32, length(indices))
     @test all(Hikari._sobol_float(Hikari._sobol_dim0(a), h) === Hikari.sobol_sample(Int64(a), Int32(0), h, M)
               for (a, h) in zip(indices, seeds))
-    @test all(Hikari._sobol_float(Hikari._sobol_dim1(a, M), h) === Hikari.sobol_sample(Int64(a), Int32(1), h, M)
+    @test all(Hikari._sobol_float(Hikari.sobol_dim1(a), h) === Hikari.sobol_sample(Int64(a), Int32(1), h, M)
               for (a, h) in zip(indices, seeds))
 end

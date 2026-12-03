@@ -87,11 +87,11 @@ depth = Int32(0)
 base_dim = Int32(6) + Int32(7) * depth
 
 # Generate samples like the kernel does
-direct_uc = zsobol_sample_1d(px, py, sample_idx, base_dim, log2_spp, n_base4_digits, sampler_seed, sobol_matrices)
-direct_u1, direct_u2 = zsobol_sample_2d(px, py, sample_idx, base_dim + Int32(1), log2_spp, n_base4_digits, sampler_seed, sobol_matrices)
-indirect_uc = zsobol_sample_1d(px, py, sample_idx, base_dim + Int32(3), log2_spp, n_base4_digits, sampler_seed, sobol_matrices)
-indirect_u1, indirect_u2 = zsobol_sample_2d(px, py, sample_idx, base_dim + Int32(4), log2_spp, n_base4_digits, sampler_seed, sobol_matrices)
-indirect_rr = zsobol_sample_1d(px, py, sample_idx, base_dim + Int32(6), log2_spp, n_base4_digits, sampler_seed, sobol_matrices)
+direct_uc = zsobol_sample_1d(px, py, sample_idx, base_dim, log2_spp, n_base4_digits, sampler_seed)
+direct_u1, direct_u2 = zsobol_sample_2d(px, py, sample_idx, base_dim + Int32(1), log2_spp, n_base4_digits, sampler_seed)
+indirect_uc = zsobol_sample_1d(px, py, sample_idx, base_dim + Int32(3), log2_spp, n_base4_digits, sampler_seed)
+indirect_u1, indirect_u2 = zsobol_sample_2d(px, py, sample_idx, base_dim + Int32(4), log2_spp, n_base4_digits, sampler_seed)
+indirect_rr = zsobol_sample_1d(px, py, sample_idx, base_dim + Int32(6), log2_spp, n_base4_digits, sampler_seed)
 
 println("  direct_uc = $direct_uc")
 println("  direct_u = ($direct_u1, $direct_u2)")
@@ -116,7 +116,7 @@ println("\n[Test 3] Sample variation across pixels...")
 # Generate samples for different pixels
 samples_per_pixel = []
 for (px, py) in [(Int32(0), Int32(0)), (Int32(50), Int32(50)), (Int32(99), Int32(99))]
-    s = zsobol_sample_1d(px, py, sample_idx, base_dim, log2_spp, n_base4_digits, sampler_seed, sobol_matrices)
+    s = zsobol_sample_1d(px, py, sample_idx, base_dim, log2_spp, n_base4_digits, sampler_seed)
     push!(samples_per_pixel, s)
 end
 println("  Samples at (0,0), (50,50), (99,99): $samples_per_pixel")
@@ -131,7 +131,7 @@ println("\n[Test 4] Sample variation across depths...")
 samples_per_depth = []
 for d in Int32(0):Int32(3)
     dim = Int32(6) + Int32(7) * d
-    s = zsobol_sample_1d(px, py, sample_idx, dim, log2_spp, n_base4_digits, sampler_seed, sobol_matrices)
+    s = zsobol_sample_1d(px, py, sample_idx, dim, log2_spp, n_base4_digits, sampler_seed)
     push!(samples_per_depth, s)
 end
 println("  Samples at depths 0-3: $samples_per_depth")

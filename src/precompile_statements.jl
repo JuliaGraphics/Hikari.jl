@@ -36,7 +36,7 @@ function precompile_shader_signatures(device::Type{<:Mantle.Device}; hw_accel::B
     tail = (hit_queue,ray_queue,ray_queue,ray_queue,A(Float32),shadow_queue,A(Float32),
         accel,A(MediumInterfaceIdx),media,materials,lights,rgb,A(LightBVHNode),
         A(Int32),A(UInt32),Int32,Int32,Int32,Int32,Bool,Bool,
-        SobolRNG{A(UInt32)},A(Int32),A(PerspectiveCamera),Int32,Int32)
+        SobolRNG,A(Int32),A(PerspectiveCamera),Int32,Int32)
     return [Tuple{typeof(gpu_vp_shade_kernel!),context,Q,tail...} for Q in queues.parameters]
 end
 

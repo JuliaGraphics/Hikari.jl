@@ -666,7 +666,7 @@ function render!(
     lanes = wave_lanes(samples, width * height, path_limit)
     plans = vp.state === nothing ? nothing : vp.state.plans
     if plans === nothing || plans.framebuffer !== img || !holdscamera(vp.perrun, camera) ||
-       vp.state.sobol_rng.lanes != lanes
+       wave_lanes(vp.state) != lanes
         rebuild_render_state!(vp, scene, film, camera, backend, initial_medium, lanes, path_limit)
         plans = (vp.state::VolPathState).plans
     end
@@ -732,6 +732,11 @@ function wave_lanes(samples::Integer, n_pixels::Integer, path_limit::Integer = W
     return findlast(k -> samples % k == 0, 1:most)
 end
 
+# What `state` was built for. Not inlined, so it runs for the state's concrete type: read
+# through `VolPath`'s `state` field, whose type is abstract, the sampler came back boxed,
+# 32 bytes a sample.
+@noinline wave_lanes(state::VolPathState) = state.sobol_rng.lanes
+
 """
 Whether a ray can reach anything that emits: a light that is not a point or a direction (an
 area light, the sky), or a material's own emission (`emits`). Of the lights, the host's set:
@@ -773,7 +778,7 @@ function rebuild_render_state!(vp::VolPath, scene::AbstractScene, film::Film,
     if vp.state === nothing ||
        vp.state.width != width ||
        vp.state.height != height ||
-       vp.state.sobol_rng.lanes != lanes ||
+       wave_lanes(vp.state) != lanes ||
        vp.state.num_lights != n_lights ||
        # Queues allocated as capacity-1 placeholders (the medium queues and the
        # arrivals of a scene without media) must grow if a scene that needs them
