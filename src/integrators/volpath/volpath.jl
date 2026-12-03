@@ -710,7 +710,7 @@ end
 # larger wave with four million paths.
 # Full-resolution films retain at least one lane even beyond the path bound.
 const WAVE_PATHS = 1 << 21
-wave_path_limit(dev) = wave_path_limit(Mantle.capacity(dev))
+wave_path_limit(dev)::Int = wave_path_limit(Mantle.capacity(dev))
 function wave_path_limit(budget::Integer)
     budget == typemax(Int) && return WAVE_PATHS
     budget >= (12 << 30) && return 2 * WAVE_PATHS

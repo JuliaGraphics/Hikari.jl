@@ -97,7 +97,8 @@ end
     trace, primary, shade = stage("trace"), stage("primary"), unique(stage("shade"))
     @test !isempty(trace)
     @test !isempty(primary)
-    @test length(shade) == 4
+    # Only the closure capacity used by this material needs a dispatch.
+    @test length(shade) == 1
     precompiled = Hikari.precompile_shader_signatures(typeof(dev))
     if !isempty(precompiled)
         # The signature each shade dispatch is compiled at, which is the one its access
@@ -111,7 +112,7 @@ end
             end
         end
         append!(precompiled, Hikari.precompile_shader_signatures(typeof(dev); hw_accel = false))
-        @test length(unique(actual)) == 4
+        @test length(unique(actual)) == 1
         @test Set(actual) ⊆ Set(precompiled)
     end
     push!(scene, sphere(1), Hikari.Principled(base_color = voronoi(xyz()).color))
@@ -121,9 +122,11 @@ end
     @test length(scene.materials.static.data) == 2
     @test stage("trace") == trace
     @test stage("primary") == primary
-    # Glass is a Principled preset: adding it and a different value program
-    # reuses the same bounded BSDF kernels rather than adding graph variants.
-    @test unique(stage("shade")) == shade
+    # The new value program reuses the existing closure kernel. Glass uses an
+    # additional closure capacity, so it activates one more kernel.
+    updated = unique(stage("shade"))
+    @test length(updated) == 2
+    @test only(shade) in updated
     # A cut-out material is read by the trace, so it does change it.
     push!(scene, sphere(2), Hikari.Principled(base_color = (0.5, 0.5, 0.5), alpha = greater(xyz().x, 2.0)))
     Hikari.sync!(scene)
@@ -157,7 +160,7 @@ end
     )
     vp(scene, film, camera)
     closures, values = stage("shade"), stage("shader-values")
-    @test length(closures) == 4 && length(values) == 1
+    @test length(closures) == 1 && length(values) == 1
     Hikari.update_material!(scene, h, Hikari.Principled(base_color = voronoi(xyz()).color, roughness = 0.3))
     vp(scene, film, camera)
     @test stage("shade") == closures
