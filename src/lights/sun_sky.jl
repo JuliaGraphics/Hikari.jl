@@ -411,6 +411,12 @@ function sunsky_sun_rgb(direction::AbstractVector{<:Real}; intensity::Real = 1f0
 end
 
 """
+How far below the horizon (as -z of the direction) a `resolution`² map fades the sky into the ground
+colour: three texels, as a texel of the equal-area map spans about √(4π)/resolution (~1.2° at 512²).
+"""
+horizon_fade(resolution::Integer) = 3 * sqrt(4f0 * Float32(π)) / resolution
+
+"""
     sunsky_to_envlight(; direction, intensity=1f0, turbidity=2.5f0, ...) -> (EnvironmentLight, SunLight)
 
 Pre-bake the Hosek-Wilkie spectral sky model into an equal-area EnvironmentMap and create
@@ -455,6 +461,7 @@ function sunsky_to_envlight(;
     # Bake sky to equal-area octahedral map
     sky_data = Matrix{RGBSpectrum}(undef, resolution, resolution)
     sky_values = Vector{Float64}(undef, n_lambda)
+    fade_depth = horizon_fade(resolution)
 
     for v_idx in 1:resolution
         for u_idx in 1:resolution
@@ -463,14 +470,20 @@ function sunsky_to_envlight(;
             # Convert to world direction via equal-area mapping (Z-up)
             wi = equal_area_square_to_sphere(uv)
 
-            if wi[3] <= 0f0
+            # Below the horizon: the ground colour, but faded in from the horizon's own sky over a few
+            # degrees. A hard step there runs along the octahedral map's diagonals, and its texel
+            # staircase drew the horizon as a bright sawtooth band (dusk stills and raster views).
+            below = wi[3] <= 0f0
+            fade = below ? clamp(-wi[3] / fade_depth, 0f0, 1f0) : 0f0
+            if below && (!ground_enabled || fade >= 1f0)
                 sky_data[v_idx, u_idx] = ground_enabled ? ground_albedo * 0.3f0 : RGBSpectrum(0f0)
                 continue
             end
+            wd = below ? normalize(Vec3f(wi[1], wi[2], 1f-4)) : wi   # the sky just above, same azimuth
 
-            theta = Float64(acos(clamp(wi[3], 0f0, 1f0)))
+            theta = Float64(acos(clamp(wd[3], 0f0, 1f0)))
             # Angle between view direction and sun
-            cos_gamma = clamp(dot(wi, dir), -1f0, 1f0)
+            cos_gamma = clamp(dot(wd, dir), -1f0, 1f0)
             gamma = Float64(acos(cos_gamma))
 
             # Evaluate spectral sky at all sample wavelengths
@@ -484,10 +497,11 @@ function sunsky_to_envlight(;
             x, y, z = spectrum_to_xyz_hosek(sample_lambdas, sky_values)
             rgb = xyz_to_linear_srgb(Vec3f(Float32(x), Float32(y), Float32(z)))
 
-            sky_data[v_idx, u_idx] = RGBSpectrum(
+            sky = RGBSpectrum(
                 max(0f0, rgb[1]),
                 max(0f0, rgb[2]),
                 max(0f0, rgb[3]))
+            sky_data[v_idx, u_idx] = below ? sky * (1f0 - fade) + (ground_albedo * 0.3f0) * fade : sky
         end
     end
 
