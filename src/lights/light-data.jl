@@ -13,7 +13,7 @@
 # (`LIGHT_TEXTURES`). The light types a user builds (`PointLight`, `SunLight`,
 # ...) describe a light; storing one in a light set turns it into a `LightData`.
 
-"""The kinds of light a [`LightData`](@ref) is, its `kind`."""
+"""The kinds of light a [`LightData`](@ref Hikari.LightData) is, its `kind`."""
 module LightKind
 const NONE        = UInt8(0)
 const POINT       = UInt8(1)
