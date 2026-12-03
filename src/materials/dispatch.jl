@@ -72,13 +72,20 @@ Apply Russian roulette for path termination. Follows pbrt-v4:
   rrBeta = beta * etaScale / r_u.Average()
   q = max(0, 1 - rrBeta.MaxComponentValue())
 Returns (should_continue::Bool, new_beta::SpectralRadiance).
+
+`rr_sample` is the sample in [0, 1), or a function that draws it: called only where the
+roulette is played, so a path shallower than `min_depth` or bright enough does not draw it.
 """
+@propagate_inbounds russian_roulette_spectral(beta::SpectralRadiance, r_u::SpectralRadiance, eta_scale::Float32,
+                                              depth::Int32, rr_sample::Float32, min_depth::Int32 = Int32(1)) =
+    russian_roulette_spectral(beta, r_u, eta_scale, depth, () -> rr_sample, min_depth)
+
 @propagate_inbounds function russian_roulette_spectral(
     beta::SpectralRadiance,
     r_u::SpectralRadiance,
     eta_scale::Float32,
     depth::Int32,
-    rr_sample::Float32,
+    draw::Function,
     min_depth::Int32=Int32(1)
 )
     if depth <= min_depth
@@ -96,7 +103,7 @@ Returns (should_continue::Bool, new_beta::SpectralRadiance).
         return (true, beta)
     end
     q = 1f0 - max_comp
-    if rr_sample < q
+    if draw() < q
         return (false, beta)
     else
         return (true, beta / (1f0 - q))

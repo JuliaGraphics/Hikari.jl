@@ -203,6 +203,17 @@ flat_lights(lights::Raycore.MultiTypeSet) = lights.data_vectors[LightData]::Vect
 is_δ_light(kind::UInt8) =
     kind == LightKind.POINT || kind == LightKind.SPOT || kind == LightKind.DIRECTIONAL || kind == LightKind.SUN
 
+"""
+    needs_u(light) -> Bool
+
+Whether sampling `light` reads the 2D sample `u` of `sample_light_spectral`: an environment, a sun
+or directional light with a disc, and an emitting triangle do. For the others the path tracer does
+not draw it: the Sobol sample took a tenth of a shading kernel's time in a scene of point lights.
+"""
+@inline needs_u(l::LightData) =
+    l.kind == LightKind.ENVIRONMENT ||
+    ((l.kind == LightKind.SUN || l.kind == LightKind.DIRECTIONAL) && l.angular_diameter > 0f0)
+
 """Whether a light is at infinity: environments, the sun, directional and ambient lights."""
 @inline is_infinite_light(l::LightData) =
     l.kind == LightKind.DIRECTIONAL || l.kind == LightKind.SUN || l.kind == LightKind.AMBIENT ||

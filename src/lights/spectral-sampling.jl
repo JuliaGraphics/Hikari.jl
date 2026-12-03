@@ -168,6 +168,19 @@ end
     return with_index(sample_light_spectral, lights, idx, table, lights, p, lambda, u)
 end
 
+"""
+    light_sample_u(lights, flat_idx, sobol_rng, px, py, sample_idx, dim) -> Point2f
+
+The 2D sample `u` of `sample_light_spectral` for light `flat_idx` of `lights`, Sobol dimension
+`dim` of the path's sample: drawn only for a light that reads it (`needs_u`).
+"""
+@propagate_inbounds function light_sample_u(lights::Raycore.StaticMultiTypeSet, flat_idx::Int32,
+                                            sobol_rng, px, py, sample_idx, dim::Int32)
+    Raycore.with_index(needs_u, lights, flat_to_light_index(lights, flat_idx)) || return Point2f(0f0, 0f0)
+    ux, uy = sample_2d(sobol_rng, px, py, sample_idx, dim)
+    return Point2f(ux, uy)
+end
+
 @propagate_inbounds function sample_light_spectral(
     table::RGBToSpectrumTable,
     lights::Raycore.StaticMultiTypeSet,

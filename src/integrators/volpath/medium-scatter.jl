@@ -44,8 +44,6 @@ for the rationale.
     participation = medium_light_probability(work.depth)
     light_select >= participation && return
     light_select /= participation
-    u_light_x, u_light_y = sample_2d(sobol_rng, px, py, sample_idx, base_dim + Int32(3))
-    u_light = Point2f(u_light_x, u_light_y)
 
     # Select light using BVH light sampler (spatially-aware importance sampling)
     # Medium scattering has no surface normal → pass Vec3f(0f0)
@@ -63,6 +61,7 @@ for the rationale.
     # Sample the light (works with both Tuple and StaticMultiTypeSet)
     hidden = Raycore.with_index(hidden_rays, lights, flat_to_light_index(lights, light_idx))
     hidden & VOLUME_SCATTER_RAYS == 0x00 || return
+    u_light = light_sample_u(lights, light_idx, sobol_rng, px, py, sample_idx, base_dim + Int32(3))
     light_sample = sample_light_spectral(
         rgb2spec_table, lights, light_idx, work.p, work.lambda, u_light
     )
@@ -210,7 +209,7 @@ Sobol samples are generated inline; see `surface_direct_lighting_inner!`.
         # But we need f/pdf for path throughput
         # Use the same throughput-based roulette as surface paths. Surviving
         # paths are reweighted, preserving the expectation at high depth limits.
-        rr_sample = sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(5))
+        rr_sample = () -> sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(5))
         keep, new_beta = russian_roulette_spectral(work.beta, work.r_u, work.eta_scale,
                                                    new_depth, rr_sample, rr_depth)
         keep || return

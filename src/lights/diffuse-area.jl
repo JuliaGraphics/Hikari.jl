@@ -74,5 +74,7 @@ Following pbrt-v4 DiffuseAreaLight::L().
     return uplift_rgb_illuminant(table, Le * light.scale, lambda)
 end
 
+@inline needs_u(::DiffuseAreaLight) = true
+
 # RGBSpectrum doesn't need GPU conversion
 to_gpu(::Any, le::RGBSpectrum) = le

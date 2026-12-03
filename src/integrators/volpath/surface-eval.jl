@@ -398,9 +398,10 @@ write/read of two `pixel_samples_direct_*` arrays per bounce — measured as
     # direct lighting uses dim+1 (1D light select) and dim+3 (2D light pos).
     px, py, sample_idx = path_pixel_sample(sobol_rng, work.pixel_index, sample_idx)
     base_dim = Int32(6) + Int32(7) * work.depth
-    light_select = sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(1))
-    u_light_x, u_light_y = sample_2d(sobol_rng, px, py, sample_idx, base_dim + Int32(3))
-    u_light = Point2f(u_light_x, u_light_y)
+    # A scene of one light leaves nothing to choose: `bvh_sample_light` picks it whatever the
+    # sample, so it is not drawn.
+    light_select = num_infinite_lights + num_bvh_lights == Int32(1) ? 0f0 :
+        sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(1))
 
     light_idx, light_pmf = bvh_sample_light(
         bvh_nodes, infinite_light_indices,
@@ -411,6 +412,7 @@ write/read of two `pixel_samples_direct_*` arrays per bounce — measured as
         return
     end
 
+    u_light = light_sample_u(lights, light_idx, sobol_rng, px, py, sample_idx, base_dim + Int32(3))
     light_sample = sample_light_spectral(
         rgb2spec_table, lights, light_idx, work.pi, work.lambda, u_light,
     )
@@ -524,7 +526,7 @@ carrier, applies Russian roulette, pushes the continuation ray."""
     rng = sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(4))
     u_x, u_y = sample_2d(sobol_rng, px, py, sample_idx, base_dim + Int32(6))
     u = Point2f(u_x, u_y)
-    rr_sample = sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(7))
+    rr_sample = () -> sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(7))
 
     regularize = regularizes(work, media, do_regularize)
     tfc = compute_texture_filter_context(work, camera, samples_per_pixel)
