@@ -82,7 +82,7 @@ The node families a program can use, as bits of the type parameter of its instru
 interpreter for a program is compiled with only those families: one function holding every
 node takes the registers of the heaviest one, which slows down and enlarges every program. A
 program does not get exactly the families it uses, though, but the smallest of a few tiers
-holding them ([`node_tier`](@ref)).
+holding them ([`node_tier`](@ref Hikari.node_tier)).
 """
 module NodeFeature
 const BLEND          = UInt32(1) << 0

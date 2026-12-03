@@ -28,4 +28,5 @@ Public = false
 Hikari.TexKind
 Hikari.NodeFeature
 Hikari.ClosureKind
+Hikari.LightKind
 ```
