@@ -306,7 +306,10 @@ shader_bsdf_workgroupsize(group) = min(group, 32)
 """Transmittance along the round's shadow rays that pass a transparent surface or a medium, queued
 by the surfaces' direct lighting and the media's. One kernel holds that trace: inlined into each
 material's shading kernel it was half of every one of them."""
-function shadow_pass!(g, state::VolPathState, @nospecialize(refs))
+shadow_pass!(g, state::VolPathState, @nospecialize(refs)) =
+    shadow_pass!(Mantle.syncbackend(g.dev), g, state, refs)
+
+function shadow_pass!(backend, g, state::VolPathState, @nospecialize(refs))
     Mantle.dispatch!(g, workqueue_map_kernel!,
                          (vp_trace_shadow_rays_kernel!, state.shadow_queue,
                           state.pixel_L, state.rgb2spec_table, refs.accel,
@@ -314,6 +317,22 @@ function shadow_pass!(g, state::VolPathState, @nospecialize(refs))
                      Mantle.DeviceRange(state.shadow_queue.size;
                                         max = Int(state.shadow_queue.capacity));
                      group = volume_workgroupsize(), name = "shadow")
+end
+
+function shadow_pass!(::Mantle.WebGPUAPI, g, state::VolPathState, @nospecialize(refs))
+    # WGSL represents the heap as atomic words when a shader performs
+    # an atomic read-modify-write. Isolate that accumulation so the
+    # traversal's many ordinary loads can use a non-atomic heap.
+    queue = state.shadow_queue
+    capacity = Int(queue.capacity)
+    values = state.shadow_values
+    rays = Mantle.DeviceRange(queue.size; max=capacity)
+    Mantle.dispatch!(g, vp_shadow_values_kernel!,
+        (values, queue, state.rgb2spec_table, refs.accel, refs.media_interfaces,
+         refs.media, cut_set(refs.materials), refs.lights),
+        rays; group=volume_workgroupsize(), name="shadow")
+    Mantle.dispatch!(g, vp_accumulate_shadow_values_kernel!,
+        (state.pixel_L, queue, values), rays; group=volume_workgroupsize(), name="shadow accumulate")
 end
 
 # ─────────────────────────────────────────────────────────────────────────────
