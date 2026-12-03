@@ -528,7 +528,7 @@ end
         plain = Hikari.to_device_material(store, shader_material(Hikari.Diffuse(color = (0.2, 0.4, 0.6))))
         noisy = Hikari.to_device_material(store, shader_material(Hikari.Diffuse(color = noise(xyz()).color)))
         @test features(plain.program) == Hikari.NODE_TIERS[1]
-        @test features(noisy.program) == Hikari.NODE_TIERS[5]
+        @test features(noisy.program) == Hikari.NodeFeature.NOISE
         @test typeof(plain.program) != typeof(noisy.program)
         sc = Hikari.ShaderContext(TextureFilterContext(Point2f(0), Point3f(0), Vec3f(0, 0, 1)), Vec3f(0, 0, 1),
                                   Vec3f(0), Vec3f(0), Vec3f(1, 0, 0), Vec3f(0, 0, 1), 1f0, Vec3f(0), Point2f(0))
@@ -540,7 +540,7 @@ end
         shiny = Hikari.Principled(base_color = noise(xyz()).color, coat_weight = 1, normal = bump(noise(xyz()).fac))
         mat = Hikari.to_device_material(store, shader_material(shiny))
         N = Hikari.NodeFeature
-        @test features(mat.program) == Hikari.NODE_TIERS[5]
+        @test features(mat.program) == N.NOISE | N.BUMP
     end
 
     @testset "a lobe tilted off the smooth normal is shadowed as in Cycles" begin
@@ -634,7 +634,7 @@ end
         N = Hikari.NodeFeature
         # Its interpreter is a tier without the procedural families the shader's needs.
         @test features(mat.alpha) & N.NOISE == 0
-        @test features(mat.program) == Hikari.NODE_TIERS[5]
+        @test features(mat.program) & N.NOISE == N.NOISE
         # The image both programs read is stored once.
         @test count(a -> eltype(a) === RGBSpectrum && ndims(a) == 2, store.texture_gpu_arrays) == 1
         textures = host_static(store)

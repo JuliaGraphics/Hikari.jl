@@ -144,21 +144,18 @@ tier holds the one before:
  2. image textures
  3. images and bump: what the fused programs of native (pbrt) materials may use
  4. every family but the procedural textures
- 5. every family
 
-with the stack its programs get (`NODE_TIER_STACKS`).
+with the stack its programs get (`NODE_TIER_STACKS`). A program with a procedural texture
+keeps its exact families ([`node_tier`](@ref)).
 """
 const NODE_TIERS = let F = NodeFeature
     image = F.IMAGE
     bump = image | F.BUMP | F.PBRT_BUMP
     general = bump | F.BLEND | F.COLOR | F.RAMP | F.VECTOR | F.VECTOR_MATH | F.RANGE | F.MIX |
               F.MATH_TRIG | F.MATH_POWER | F.MATH_ROUND | F.MATH_COMPARE | F.ATTRIBUTE
-    procedural = general | F.NOISE | F.NOISE_TYPES | F.NOISE_DIMS | F.VORONOI | F.VORONOI_SMOOTH |
-                 F.VORONOI_EDGE | F.VORONOI_DIMS | F.WHITE_NOISE | F.WAVE | F.GRADIENT | F.MAGIC |
-                 F.CHECKER | F.BRICK
-    (UInt32(0), image, bump, general, procedural)
+    (UInt32(0), image, bump, general)
 end
-const NODE_TIER_STACKS = (16, 16, 32, 64, NODE_STACK)
+const NODE_TIER_STACKS = (16, 16, 32, 64)
 
 """
     node_tier(features, used) -> UInt32
@@ -167,6 +164,12 @@ The type parameter of a program that uses the node families `features` and a sta
 floats: the smallest of `NODE_TIERS` holding those families, with that tier's stack, or the
 next tier where the stack does not fit. The bits that say what kind of program it is
 (`CLOSURES`, `TEXTURE`) are kept.
+
+A program no tier holds, one with a procedural texture, or one whose stack none of them
+gives, keeps its exact families and the stack it needs. An interpreter of every procedural
+family would be one program for all of them, but it is large: on a CPU's Vulkan (lavapipe)
+each kernel it was in took gigabytes to compile, and Hikari's documentation outgrew the
+16 GB of a CI runner.
 """
 function node_tier(features::UInt32, used::Int)
     kind = features & (NodeFeature.CLOSURES | NodeFeature.TEXTURE)
@@ -174,7 +177,8 @@ function node_tier(features::UInt32, used::Int)
     for (tier, stack) in zip(NODE_TIERS, NODE_TIER_STACKS)
         families & ~tier == 0 && used <= stack && return tier | kind | _stack_bits(stack)
     end
-    error("a node program needs a stack of $used floats; at most $NODE_STACK fit")
+    used <= NODE_STACK || error("a node program needs a stack of $used floats; at most $NODE_STACK fit")
+    return features | _stack_bits(used)
 end
 const NODE_ARGS = 10
 const NODE_OUTS = 5

@@ -305,10 +305,10 @@ end
         @test typeof(Hikari.compile_shader(shader.closures)).parameters[1] & F.TEXTURE == 0
         @test tier(floor(p) + sqrt(p)) == tiers[4]
         @test tier(mix((1, 0, 0), (0, 0, 1), p.x; blend = :screen)) == tiers[4]
-        # every procedural texture runs the one interpreter, whichever variant of it a program uses
-        @test tier(noise(p)) == tiers[5]
-        @test tier(noise(p; dimensions = 4, type = :ridged_multifractal)) == tier(noise(p))
-        @test tier(voronoi(p; feature = :smooth_f1)) == tier(noise(p))
+        # a procedural texture's program keeps its exact families: no tier holds them
+        @test features(noise(p)) & (F.NOISE | F.NOISE_DIMS | F.NOISE_TYPES | F.VORONOI) == F.NOISE
+        @test features(noise(p; dimensions = 4, type = :ridged_multifractal)) & (F.NOISE_DIMS | F.NOISE_TYPES) == F.NOISE_DIMS | F.NOISE_TYPES
+        @test features(voronoi(p; feature = :smooth_f1)) & (F.VORONOI | F.VORONOI_SMOOTH | F.VORONOI_EDGE) == F.VORONOI | F.VORONOI_SMOOTH
         @test Hikari._stack_size(features(p.x * 2 + 1)) == 16
         @test Hikari._stack_size(features(sin(p.x))) == 64
         terms = [sin(p * k) for k in 1:12]
