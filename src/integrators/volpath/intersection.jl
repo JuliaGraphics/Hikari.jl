@@ -420,34 +420,41 @@ end
             end
         end
 
-        # Null-material surface (pbrt `Material "interface"` / nullptr): no BSDF,
-        # no direct lighting, so no shading kernel to go to. Its emission (a
-        # see-through glowing sheet), then the ray goes on at the same depth with
-        # the medium swapped, as pbrt-v4's VolPath adds `isect.Le` before it skips
-        # a surface without a BSDF.
-        if !Raycore.is_valid(mat_idx)
+        # The emission of an area light the ray landed on, whatever the surface's
+        # material. Here, not in the shading kernels: each material's carried a copy
+        # of it, a seventh of its code.
+        has_material = Raycore.is_valid(mat_idx)
+        arealight_id = primitive.metadata.arealight_id
+        if arealight_id > UInt32(0) || !has_material
             geom = vp_compute_surface_geometry(primitive, bary, ray.o, ray.d, rec.t)
             wo = -ray.d
             accumulate_arealight_hit!(pixel_L, lights, rgb2spec_table,
                 bvh_nodes, light_to_bit_trail, num_infinite_lights, num_bvh_lights,
-                primitive.metadata.arealight_id, geom.n, geom.uv, wo,
+                arealight_id, geom.n, geom.uv, wo,
                 work, work.beta, work.r_u, work.r_l, Raycore.area(primitive), rec.t)
-            ray_d = -wo
-            new_medium = null_crossing_medium(mi, work.medium_idx, ray_d, geom.n)
-            new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d), d=ray_d,
-                                  t_max=Inf32, time=0f0)
-            push!(next_ray_queue, VPRayWorkItem(
-                new_ray, work.depth,
-                work.lambda, work.pixel_index,
-                work.beta, work.r_u, work.r_l,
-                work.prev_intr_p, work.prev_intr_n,
-                work.eta_scale,
-                work.specular_bounce, work.any_non_specular_bounces,
-                new_medium, work.ray_type))
-            return
+            # Null-material surface (pbrt `Material "interface"` / nullptr): no BSDF,
+            # no direct lighting, so no shading kernel to go to. After its emission (a
+            # see-through glowing sheet), the ray goes on at the same depth with the
+            # medium swapped, as pbrt-v4's VolPath adds `isect.Le` before it skips a
+            # surface without a BSDF.
+            if !has_material
+                ray_d = -wo
+                new_medium = null_crossing_medium(mi, work.medium_idx, ray_d, geom.n)
+                new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d), d=ray_d,
+                                      t_max=Inf32, time=0f0)
+                push!(next_ray_queue, VPRayWorkItem(
+                    new_ray, work.depth,
+                    work.lambda, work.pixel_index,
+                    work.beta, work.r_u, work.r_l,
+                    work.prev_intr_p, work.prev_intr_n,
+                    work.eta_scale,
+                    work.specular_bounce, work.any_non_specular_bounces,
+                    new_medium, work.ray_type))
+                return
+            end
         end
 
-        wants_shading(work.depth, max_depth, primitive.metadata.arealight_id, material_queues, mat_idx) || return
+        wants_shading(work.depth, max_depth, material_queues, mat_idx) || return
         publish_traced_work!(rays, path, work, tinted)
         enqueue_surface_hit!(material_queues, surface_hits, mat_idx, VPSurfaceHit(path, rec, primary_hit(rays)))
         return

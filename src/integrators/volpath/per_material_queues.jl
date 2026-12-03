@@ -474,15 +474,15 @@ holds(materials::StaticMultiTypeSet, i::Int) = !isempty(materials.textures[i])
 # ─────────────────────────────────────────────────────────────────────────────
 
 """
-    wants_shading(depth, max_depth, arealight_id, queues, mat_idx) -> Bool
+    wants_shading(depth, max_depth, queues, mat_idx) -> Bool
 
 Whether a surface hit goes to its material's shading kernel: every hit below the
-depth limit, and at the limit one that can add light there, on an area light or
-with a material that emits (`vp_shade_resolved_hit!` shades nothing else there).
+depth limit, and at the limit one with a material that emits (`vp_shade_resolved_hit!`
+shades nothing else there). An area light's emission the kernel that found the hit
+adds (`accumulate_arealight_hit!`).
 """
-@propagate_inbounds wants_shading(depth::Int32, max_depth::Int32, arealight_id::UInt32, queues::MaterialQueues,
-                                  mat_idx::SetKey) =
-    depth < max_depth || arealight_id > UInt32(0) || queues.emits[mat_idx.type_idx]
+@propagate_inbounds wants_shading(depth::Int32, max_depth::Int32, queues::MaterialQueues, mat_idx::SetKey) =
+    depth < max_depth || queues.emits[mat_idx.type_idx]
 
 """
     enqueue_surface_hit!(queues, surface_hits, mat_idx, hit::VPSurfaceHit)
