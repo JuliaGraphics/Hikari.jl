@@ -19,7 +19,7 @@ Hikari = {path = ".."}
 Lava = {url = "https://github.com/SimonDanisch/Lava.jl", rev = "main"}
 Mantle = {url = "https://github.com/SimonDanisch/Mantle.jl", rev = "main"}
 Metal = {url = "https://github.com/JuliaGPU/Metal.jl", rev = "main"}
-Raycore = {url = "https://github.com/JuliaGeometry/Raycore.jl", rev = "master"}
+Raycore = {url = "https://github.com/JuliaGeometry/Raycore.jl", rev = "sd/compile-time-optimizations"}
 
 [compat]
 # the release with the persistent `ObjCache` Lava uses
