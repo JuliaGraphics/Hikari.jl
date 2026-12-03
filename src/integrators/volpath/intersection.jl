@@ -797,6 +797,14 @@ Handles transmissive boundaries (MediumInterface) by tracing through them.
         materials,
         lights,
     )
+    contribution = shadow_contribution(work, rgb2spec_table, accel, media_interfaces, media, materials, lights)
+    if !is_black(contribution)
+        base_idx = (work.pixel_index - Int32(1)) * Int32(4)
+        accumulate_spectrum!(pixel_L, base_idx, contribution)
+    end
+end
+
+@propagate_inbounds function shadow_contribution(work, rgb2spec_table, accel, media_interfaces, media, materials, lights)
     # Trace shadow ray, handling transmissive boundaries and alpha pass-through
     # Returns (T_ray, tr_r_u, tr_r_l, visible) following pbrt-v4's TraceTransmittance
     T_ray, tr_r_u, tr_r_l, visible, out = trace_shadow_transmittance(
@@ -815,14 +823,26 @@ Handles transmissive boundaries (MediumInterface) by tracing through them.
         if mis_denom > 1f-10
             # Through Snell's window the sky is where the ray left (see `snells_window`).
             sky = work.refract ? evaluate_escaped_ray_spectral(rgb2spec_table, lights, out, work.lambda) : SpectralRadiance(1f0)
-            final_L = work.Ld * sky * T_ray / mis_denom
-            if !is_black(final_L)
-                # Add to pixel
-                pixel_idx = work.pixel_index
-                base_idx = (pixel_idx - Int32(1)) * Int32(4)
+            return work.Ld * sky * T_ray / mis_denom
+        end
+    end
+    return SpectralRadiance(0f0)
+end
 
-                accumulate_spectrum!(pixel_L, base_idx, final_L)
-            end
+@kernel inbounds=true function vp_shadow_values_kernel!(values, queue, table, accel, interfaces, media, materials, lights)
+    i = @index(Global)
+    if i <= queue.size[1]
+        values[i] = shadow_contribution(queue.items[i], table, accel, interfaces, media, materials, lights)
+    end
+end
+
+@kernel inbounds=true function vp_accumulate_shadow_values_kernel!(pixel_L, queue, values)
+    i = @index(Global)
+    if i <= queue.size[1]
+        contribution = values[i]
+        if !is_black(contribution)
+            base_idx = (queue.items[i].pixel_index - Int32(1)) * Int32(4)
+            accumulate_spectrum!(pixel_L, base_idx, contribution)
         end
     end
 end

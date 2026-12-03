@@ -69,6 +69,7 @@ mutable struct VolPathState{Backend}
 
     # Shadow ray queue
     shadow_queue::WorkQueue{VPShadowRayWorkItem}
+    shadow_values::Union{Nothing,AbstractVector{SpectralRadiance}}
 
     # Escaped ray queue
     escaped_queue::WorkQueue{VPEscapedRayWorkItem}
@@ -209,6 +210,11 @@ function VolPathState(
     arrivals = WorkQueue{VPRayWorkItem}(mem, medium_capacity)
     # One shadow ray per path and round at most: a path's surface or its scatter event.
     shadow_queue = WorkQueue{VPShadowRayWorkItem}(mem, queue_capacity)
+    shadow_values = if Mantle.syncbackend(mem.dev) isa Mantle.WebGPUAPI
+        alloc!(mem, SpectralRadiance, queue_capacity)
+    else
+        nothing
+    end
     escaped_queue = WorkQueue{VPEscapedRayWorkItem}(mem, medium_capacity)
 
     n_paths = n_pixels * lanes
@@ -258,7 +264,7 @@ function VolPathState(
         mem,
         ray_queue_a, ray_queue_b,
         medium_sample_queue, medium_scatter_queue,
-        surface_hits, arrivals, shadow_queue, escaped_queue,
+        surface_hits, arrivals, shadow_queue, shadow_values, escaped_queue,
         pixel_L, accumulation_memory, pixel_rgb, pixel_weight_sum,
         wavelengths_per_pixel, pdf_per_pixel, filter_weight_per_pixel,
         rgb2spec_table, cie_table,
