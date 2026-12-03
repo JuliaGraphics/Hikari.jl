@@ -492,22 +492,24 @@ function GPUFilterSamplerData(filter::Union{AbstractFilter, GPUFilterParams})
 end
 
 """
-    find_interval(pred, n) -> Int32
+    find_interval(pred, n, steps = Val(20)) -> Int32
 
 The largest `i` in `1:n` for which `pred(i)` holds, or 1 when none does, for a `pred`
-true up to some index and false after it: pbrt-v4's `FindInterval`. A branchless
-binary search unrolled 20 times (tables of up to 2^20 entries), for device code.
+true up to some index and false after it: pbrt-v4's `FindInterval`. A branchless binary
+search of `steps` unrolled steps, for device code: enough for `n` up to `2^steps`.
+
+A table of known size takes the steps it needs: with 20, each of the up to 8 copies of
+`rgb_to_spectrum` a shading kernel inlines read its 64 nodes 14 times for nothing. A loop
+instead kept more registers live across it than the shading kernels had to spare.
 """
-@inline function find_interval(pred, n::Int32)::Int32
-    lo = Int32(1)
-    hi = n
-    Base.Cartesian.@nexprs 20 _ -> begin
-        mid = (lo + hi + Int32(1)) ÷ Int32(2)
-        cond = pred(mid)
-        lo = ifelse(cond, mid, lo)
-        hi = ifelse(cond, hi, mid - Int32(1))
-    end
-    return lo
+@inline find_interval(pred, n::Int32, steps::Val = Val(20))::Int32 = halve(pred, Int32(1), n, steps)
+
+"""One step of `find_interval` on the interval `lo:hi`, and the `k - 1` after it."""
+@inline halve(pred, lo::Int32, hi::Int32, ::Val{0}) = lo
+@inline function halve(pred, lo::Int32, hi::Int32, ::Val{k}) where {k}
+    mid = (lo + hi + Int32(1)) >> Int32(1)
+    cond = pred(mid)
+    return halve(pred, ifelse(cond, mid, lo), ifelse(cond, hi, mid - Int32(1)), Val(k - 1))
 end
 
 """

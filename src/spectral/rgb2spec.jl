@@ -117,8 +117,9 @@ RGB values should be in [0, 1] range.
     y = y_comp * Float32(res - Int32(1)) / z
 
     # The z node below `z`: the table's nodes increase, so the search replaces
-    # reading all `res` of them for every colour lifted to a spectrum.
-    zi = find_interval(i -> table.scale[i] < z, res - Int32(1))
+    # reading all `res` of them for every colour lifted to a spectrum. Six steps
+    # cover the 64 nodes a table has (`load_srgb_table_binary`).
+    zi = find_interval(i -> table.scale[i] < z, res - Int32(1), Val(6))
 
     # Compute integer indices and fractional offsets
     xi = min(u_int32(x) + Int32(1), res - Int32(1))
@@ -128,38 +129,37 @@ RGB values should be in [0, 1] range.
     dy = y - Float32(yi - Int32(1))
     @inbounds dz = (z - table.scale[zi]) / (table.scale[zi + Int32(1)] - table.scale[zi])
 
-    # Trilinear interpolation of coefficients - fully unrolled, no closures
+    # The table is [maxc, z, y, x, coefficient], column-major: the corner one step along x, y
+    # or z, and the next coefficient, are each a fixed stride from the first corner. Indexed in
+    # five dimensions, each of the 24 reads computed its own index in 64-bit arithmetic, and
+    # one colour lifted to a spectrum took 1,800 instructions of a shading kernel.
+    sz = Int32(3)
+    sy = sz * res
+    sx = sy * res
+    sc = sx * res
+    corner = (maxc - Int32(1)) + sz * (zi - Int32(1)) + sy * (yi - Int32(1)) + sx * (xi - Int32(1)) + Int32(1)
     coeffs = table.coeffs
     @inbounds begin
-        # Coefficient 0 (c0)
-        c0 = (1.0f0 - dz) * (
-            (1.0f0 - dy) * ((1.0f0 - dx) * coeffs[maxc, zi, yi, xi, Int32(1)] + dx * coeffs[maxc, zi, yi, xi+Int32(1), Int32(1)]) +
-                     dy * ((1.0f0 - dx) * coeffs[maxc, zi, yi+Int32(1), xi, Int32(1)] + dx * coeffs[maxc, zi, yi+Int32(1), xi+Int32(1), Int32(1)])
-        ) + dz * (
-            (1.0f0 - dy) * ((1.0f0 - dx) * coeffs[maxc, zi+Int32(1), yi, xi, Int32(1)] + dx * coeffs[maxc, zi+Int32(1), yi, xi+Int32(1), Int32(1)]) +
-                     dy * ((1.0f0 - dx) * coeffs[maxc, zi+Int32(1), yi+Int32(1), xi, Int32(1)] + dx * coeffs[maxc, zi+Int32(1), yi+Int32(1), xi+Int32(1), Int32(1)])
-        )
-
-        # Coefficient 1 (c1)
-        c1 = (1.0f0 - dz) * (
-            (1.0f0 - dy) * ((1.0f0 - dx) * coeffs[maxc, zi, yi, xi, Int32(2)] + dx * coeffs[maxc, zi, yi, xi+Int32(1), Int32(2)]) +
-                     dy * ((1.0f0 - dx) * coeffs[maxc, zi, yi+Int32(1), xi, Int32(2)] + dx * coeffs[maxc, zi, yi+Int32(1), xi+Int32(1), Int32(2)])
-        ) + dz * (
-            (1.0f0 - dy) * ((1.0f0 - dx) * coeffs[maxc, zi+Int32(1), yi, xi, Int32(2)] + dx * coeffs[maxc, zi+Int32(1), yi, xi+Int32(1), Int32(2)]) +
-                     dy * ((1.0f0 - dx) * coeffs[maxc, zi+Int32(1), yi+Int32(1), xi, Int32(2)] + dx * coeffs[maxc, zi+Int32(1), yi+Int32(1), xi+Int32(1), Int32(2)])
-        )
-
-        # Coefficient 2 (c2)
-        c2 = (1.0f0 - dz) * (
-            (1.0f0 - dy) * ((1.0f0 - dx) * coeffs[maxc, zi, yi, xi, Int32(3)] + dx * coeffs[maxc, zi, yi, xi+Int32(1), Int32(3)]) +
-                     dy * ((1.0f0 - dx) * coeffs[maxc, zi, yi+Int32(1), xi, Int32(3)] + dx * coeffs[maxc, zi, yi+Int32(1), xi+Int32(1), Int32(3)])
-        ) + dz * (
-            (1.0f0 - dy) * ((1.0f0 - dx) * coeffs[maxc, zi+Int32(1), yi, xi, Int32(3)] + dx * coeffs[maxc, zi+Int32(1), yi, xi+Int32(1), Int32(3)]) +
-                     dy * ((1.0f0 - dx) * coeffs[maxc, zi+Int32(1), yi+Int32(1), xi, Int32(3)] + dx * coeffs[maxc, zi+Int32(1), yi+Int32(1), xi+Int32(1), Int32(3)])
-        )
+        c0 = trilinear(coeffs, corner, sx, sy, sz, dx, dy, dz)
+        c1 = trilinear(coeffs, corner + sc, sx, sy, sz, dx, dy, dz)
+        c2 = trilinear(coeffs, corner + Int32(2) * sc, sx, sy, sz, dx, dy, dz)
     end
 
     return RGBSigmoidPolynomial(c0, c1, c2)
+end
+
+"""
+The trilinear interpolation of the 8 corners of a cell of `coeffs` whose first corner is at linear
+index `i`, the others `sx`, `sy` and `sz` apart, at fractions `dx`, `dy`, `dz`.
+"""
+@propagate_inbounds function trilinear(coeffs, i::Int32, sx::Int32, sy::Int32, sz::Int32, dx::Float32, dy::Float32, dz::Float32)
+    return (1.0f0 - dz) * (
+        (1.0f0 - dy) * ((1.0f0 - dx) * coeffs[i] + dx * coeffs[i + sx]) +
+                 dy * ((1.0f0 - dx) * coeffs[i + sy] + dx * coeffs[i + sy + sx])
+    ) + dz * (
+        (1.0f0 - dy) * ((1.0f0 - dx) * coeffs[i + sz] + dx * coeffs[i + sz + sx]) +
+                 dy * ((1.0f0 - dx) * coeffs[i + sz + sy] + dx * coeffs[i + sz + sy + sx])
+    )
 end
 
 # Convenience method
@@ -257,6 +257,8 @@ const SRGB_TABLE = Ref{Union{Nothing, RGBToSpectrumTableCPU}}(nothing)
 function load_srgb_table_binary(path::String)::RGBToSpectrumTableCPU
     open(path, "r") do io
         res = read(io, Int32)
+        # `rgb_to_spectrum` searches the z nodes in six steps.
+        res - 1 <= 2^6 || error("an RGB to spectrum table of $res nodes per axis; at most $(2^6 + 1) are searched")
         scale = Vector{Float32}(undef, res)
         read!(io, scale)
         coeffs = Array{Float32, 5}(undef, 3, res, res, res, 3)
