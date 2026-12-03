@@ -16,8 +16,8 @@ Raycore = "afc56b53-c9a9-482a-a956-d1d800e05559"
 # Pkg does not follow a dependency's [sources].
 [sources]
 Hikari = {path = ".."}
-Lava = {url = "https://github.com/SimonDanisch/Lava.jl", rev = "sd/webgpu"}
-Mantle = {url = "https://github.com/SimonDanisch/Mantle.jl", rev = "sd/webgpu"}
+Lava = {url = "https://github.com/SimonDanisch/Lava.jl", rev = "main"}
+Mantle = {url = "https://github.com/SimonDanisch/Mantle.jl", rev = "main"}
 Metal = {url = "https://github.com/JuliaGPU/Metal.jl", rev = "main"}
 Raycore = {url = "https://github.com/JuliaGeometry/Raycore.jl", rev = "master"}
 
