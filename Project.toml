@@ -42,11 +42,12 @@ ImageIO = "0.6"
 KernelAbstractions = "0.10.7"
 # the first release that backs device memory with memfd, not $XDG_RUNTIME_DIR files
 Lavapipe_jll = "26.2.4"
+Lava = "0.1.1"
 LazyArtifacts = "1"
 LinearAlgebra = "1"
 Mantle = "0.1"
 ProgressMeter = "1"
-Raycore = "0.3"
+Raycore = "0.3.1"
 Random = "1"
 Serialization = "1"
 RandomNumbers = "1.6.0"
@@ -62,7 +63,6 @@ HikariGRMHDSnapshotsExt = "GRMHDSnapshots"
 
 [sources]
 Mantle = {url = "https://github.com/SimonDanisch/Mantle.jl", rev = "main"}
-Raycore = {url = "https://github.com/JuliaGeometry/Raycore.jl", rev = "master"}
 
 [extras]
 Lava = "3a680b1f-cb25-4bee-9cf7-bc880b76dc8c"
