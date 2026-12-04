@@ -12,7 +12,7 @@ using Test, Hikari, Mantle, GeometryBasics, Colors
 isdefined(@__MODULE__, :render_scene) || include(joinpath(@__DIR__, "pbrt", "suite.jl"))
 
 @testset "the uniform sky is found by the BSDF's samples only" begin
-    sky = Hikari.AmbientLight(RGB{Float32}(0.5f0, 0.5f0, 0.5f0))
+    sky = Hikari.LightData(Hikari.AmbientLight(RGB{Float32}(0.5f0, 0.5f0, 0.5f0)))
     lambda = Hikari.sample_wavelengths_visible(0.3f0)
     sample = Hikari.sample_light_spectral(sky, Hikari.get_srgb_table(), nothing, Point3f(0), lambda, Point2f(0.3f0, 0.6f0))
     @test sample.pdf == 0

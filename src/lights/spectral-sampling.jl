@@ -27,76 +27,67 @@ end
 )
 
 # ============================================================================
-# Light Sampling for Each Light Type
+# Light Sampling
 # All functions take rgb2spec_table for GPU-compatible spectral conversion
 # ============================================================================
 
 @propagate_inbounds function sample_light_spectral(
-    light::PointLight, table::RGBToSpectrumTable, lights, p::Point3f, lambda::Wavelengths, ::Point2f
+    light::LightData, table::RGBToSpectrumTable, lights, p::Point3f, lambda::Wavelengths, u::Point2f
 )::LightSampleSpectral
-    to_light = light.position - p
-    dist_sq = dot(to_light, to_light)
-    dist = sqrt(dist_sq)
-    if dist < 1f-6
-        return LightSampleSpectral()
-    end
-    wi = to_light / dist
-    Li = light.scale * uplift_rgb_illuminant(table, light.i, lambda) / dist_sq
-    return LightSampleSpectral(Li, wi, 1f0, light.position, true)
-end
-
-@propagate_inbounds function sample_light_spectral(
-    light::SpotLight, table::RGBToSpectrumTable, lights, p::Point3f, lambda::Wavelengths, ::Point2f
-)::LightSampleSpectral
-    to_light = Vec3f(light.position - p)
-    dist_sq = dot(to_light, to_light)
-    dist = sqrt(dist_sq)
-    if dist < 1f-6
-        return LightSampleSpectral()
-    end
-    wi = to_light / dist
-    wi_local = normalize(light.world_to_light(Vec3f(-wi)))
-    cos_theta = wi_local[3]
-    if cos_theta < light.cos_total_width
-        return LightSampleSpectral()
-    end
-    spot_falloff = if cos_theta >= light.cos_falloff_start
-        1f0
-    else
-        delta = (cos_theta - light.cos_total_width) /
-                (light.cos_falloff_start - light.cos_total_width)
-        delta * delta * (3f0 - 2f0 * delta)  # SmoothStep (pbrt-v4 math.h:273)
-    end
-    Li = light.scale * uplift_rgb_illuminant(table, light.i, lambda) * spot_falloff / dist_sq
-    return LightSampleSpectral(Li, wi, 1f0, light.position, true)
-end
-
-@propagate_inbounds function sample_light_spectral(
-    light::DirectionalLight, table::RGBToSpectrumTable, lights, p::Point3f, lambda::Wavelengths, ::Point2f
-)::LightSampleSpectral
-    wi = -light.direction
-    p_light = Point3f(p + 1f6 * wi)
-    Li = light.scale * uplift_rgb_illuminant(table, light.i, lambda)
-    return LightSampleSpectral(Li, wi, 1f0, p_light, true)
-end
-
-@propagate_inbounds function sample_light_spectral(
-    light::SunLight, table::RGBToSpectrumTable, lights, p::Point3f, lambda::Wavelengths, u::Point2f
-)::LightSampleSpectral
-    wi = sun_disc_direction(light, u)
-    p_light = Point3f(p + 1f6 * wi)
-    Li = light.scale * uplift_rgb_illuminant(table, light.i, lambda)
+    k = light.kind
+    k == LightKind.ENVIRONMENT && return sample_environment(light, table, lights, p, lambda, u)
+    # No sample of the uniform sky, as pbrt-v4's `UniformInfiniteLight::SampleLi` with
+    # `allowIncompletePDF`, what its path tracers ask: sampling the BSDF or phase function finds it
+    # at least as well, and its density for those samples is zero too (`env_light_pdf_single`).
+    # Combined with the BSDF's samples instead, the light came out up to 2 % brighter than pbrt's on
+    # a layered BSDF, whose stochastic `f` and sampled paths do not agree exactly.
+    (k == LightKind.AMBIENT || k == LightKind.NONE) && return LightSampleSpectral()
+    # A delta light: point, spot, directional, sun.
+    wi, p_light, falloff = delta_light_direction(light, p, u)
+    falloff > 0f0 || return LightSampleSpectral()
+    Li = (light.scale * falloff) * uplift_rgb_illuminant(table, light.i, lambda)
     return LightSampleSpectral(Li, wi, 1f0, p_light, true)
 end
 
 """
-    sun_disc_direction(light::SunLight, u::Point2f) -> Vec3f
+    delta_light_direction(light, p, u) -> (wi, p_light, falloff)
+
+The direction from `p` to a point, spot, directional or sun light, the point a shadow ray goes to,
+and how much of the light's intensity arrives there: the spot's falloff over the squared distance
+for a light at a place, 1 for one at infinity.
+"""
+@propagate_inbounds function delta_light_direction(light::LightData, p::Point3f, u::Point2f)
+    if light.kind == LightKind.DIRECTIONAL || light.kind == LightKind.SUN
+        # A directional light is a sun without a disc.
+        wi = sun_disc_direction(light, u)
+        return wi, Point3f(p + 1f6 * wi), 1f0
+    end
+    to_light = Vec3f(light.position - p)
+    dist_sq = dot(to_light, to_light)
+    dist = sqrt(dist_sq)
+    dist < 1f-6 && return Vec3f(0f0, 0f0, 1f0), light.position, 0f0
+    wi = to_light / dist
+    falloff = light.kind == LightKind.SPOT ? spot_falloff(light, wi) : 1f0
+    return wi, light.position, falloff / dist_sq
+end
+
+"""How much of a spot light's intensity leaves it towards `-wi`: 1 in its inner cone, 0 outside the outer one."""
+@propagate_inbounds function spot_falloff(light::LightData, wi::Vec3f)
+    cos_theta = normalize(light.rotation * Vec3f(-wi))[3]
+    cos_theta < light.cos_total_width && return 0f0
+    cos_theta >= light.cos_falloff_start && return 1f0
+    delta = (cos_theta - light.cos_total_width) / (light.cos_falloff_start - light.cos_total_width)
+    return delta * delta * (3f0 - 2f0 * delta)  # SmoothStep (pbrt-v4 math.h:273)
+end
+
+"""
+    sun_disc_direction(light::LightData, u::Point2f) -> Vec3f
 
 A direction toward a uniformly chosen point of the sun's disc, `light.angular_diameter`
 across. The sun stays a delta light carrying its whole irradiance in each sample; only
 its direction spreads, which is what turns hard shadow edges into penumbrae.
 """
-@propagate_inbounds function sun_disc_direction(light::SunLight, u::Point2f)
+@propagate_inbounds function sun_disc_direction(light::LightData, u::Point2f)
     centre = -light.direction
     light.angular_diameter > 0f0 || return centre
     x, y = coordinate_system(centre)
@@ -106,31 +97,22 @@ its direction spreads, which is what turns hard shadow edges into penumbrae.
     return normalize(centre * cos(θ) + (x * cos(ϕ) + y * sin(ϕ)) * sin(θ))
 end
 
-@propagate_inbounds function sample_light_spectral(
-    light::EnvironmentLight, table::RGBToSpectrumTable, lights, p::Point3f, lambda::Wavelengths, u::Point2f
+@propagate_inbounds function sample_environment(
+    light::LightData, table::RGBToSpectrumTable, lights, p::Point3f, lambda::Wavelengths, u::Point2f
 )::LightSampleSpectral
-    uv, map_pdf = sample_continuous(light.env_map.distribution, u, lights)
-    wi = uv_to_direction(uv, light.env_map.rotation)
+    env = environment_map(light, lights)
+    uv, map_pdf = sample_continuous(env.distribution, u, lights)
+    wi = uv_to_direction(uv, env.rotation)
     pdf = map_pdf / (4f0 * Float32(π))
     if pdf <= 0f0
         return LightSampleSpectral()
     end
-    Li_rgb = lookup_uv(light.env_map, uv, lights)
+    Li_rgb = lookup_uv(env, uv, lights)
     p_light = Point3f(p + 1f6 * wi)
     # Scale AFTER spectral uplift — sigmoid is nonlinear, so scale must be outside
-    Li = light.scale.c[1] * uplift_rgb_illuminant(table, Li_rgb, lambda)
+    Li = light.scale * uplift_rgb_illuminant(table, Li_rgb, lambda)
     return LightSampleSpectral(Li, wi, pdf, p_light, false)
 end
-
-"""
-No sample of the uniform sky, as pbrt-v4's `UniformInfiniteLight::SampleLi` with
-`allowIncompletePDF`, what its path tracers ask: sampling the BSDF or phase function finds it at
-least as well, and its density for those samples is zero too (`env_light_pdf_single`). Combined
-with the BSDF's samples instead, the light came out up to 2 % brighter than pbrt's on a layered
-BSDF, whose stochastic `f` and sampled paths do not agree exactly.
-"""
-@propagate_inbounds sample_light_spectral(::AmbientLight, ::RGBToSpectrumTable, lights, ::Point3f, ::Wavelengths,
-                                          ::Point2f) = LightSampleSpectral()
 
 @propagate_inbounds function sample_light_spectral(
     light::DiffuseAreaLight, table::RGBToSpectrumTable, lights, p::Point3f, lambda::Wavelengths, u::Point2f
@@ -171,23 +153,6 @@ BSDF, whose stochastic `f` and sampled paths do not agree exactly.
     return LightSampleSpectral(Le, wi, pdf, p_light, false)
 end
 
-# Fallback for unknown light types
-@propagate_inbounds function sample_light_spectral(
-    ::Light, ::RGBToSpectrumTable, lights, ::Point3f, ::Wavelengths, ::Point2f
-)::LightSampleSpectral
-    return LightSampleSpectral()
-end
-
-# ============================================================================
-# Light PDF Evaluation (for MIS)
-# ============================================================================
-
-@propagate_inbounds function pdf_li_spectral(lights, light::EnvironmentLight, ::Point3f, wi::Vec3f)
-    uv = direction_to_uv(wi, light.env_map.rotation)
-    map_pdf = pdf(light.env_map.distribution, uv, lights)
-    return map_pdf / (4f0 * Float32(π))
-end
-
 # ============================================================================
 # StaticMultiTypeSet Dispatch
 # ============================================================================
@@ -201,6 +166,19 @@ end
     u::Point2f
 )
     return with_index(sample_light_spectral, lights, idx, table, lights, p, lambda, u)
+end
+
+"""
+    light_sample_u(lights, flat_idx, sobol_rng, px, py, sample_idx, dim) -> Point2f
+
+The 2D sample `u` of `sample_light_spectral` for light `flat_idx` of `lights`, Sobol dimension
+`dim` of the path's sample: drawn only for a light that reads it (`needs_u`).
+"""
+@propagate_inbounds function light_sample_u(lights::Raycore.StaticMultiTypeSet, flat_idx::Int32,
+                                            sobol_rng, px, py, sample_idx, dim::Int32)
+    Raycore.with_index(needs_u, lights, flat_to_light_index(lights, flat_idx)) || return Point2f(0f0, 0f0)
+    ux, uy = sample_2d(sobol_rng, px, py, sample_idx, dim)
+    return Point2f(ux, uy)
 end
 
 @propagate_inbounds function sample_light_spectral(
@@ -219,45 +197,65 @@ end
 # Environment Light Evaluation (for escaped rays)
 # ============================================================================
 
+"""What a ray escaping along `ray_d` gets of `light`: an environment's map or the ambient light."""
 @propagate_inbounds function evaluate_environment_spectral(
-    light::EnvironmentLight, lights, table::RGBToSpectrumTable, ray_d::Vec3f, lambda::Wavelengths
+    light::LightData, lights, table::RGBToSpectrumTable, ray_d::Vec3f, lambda::Wavelengths
 )::SpectralRadiance
-    Le_rgb = light.env_map(ray_d, lights)
-    return light.scale.c[1] * uplift_rgb_illuminant(table, Le_rgb, lambda)
+    if light.kind == LightKind.ENVIRONMENT
+        Le_rgb = environment_map(light, lights)(ray_d, lights)
+        return light.scale * uplift_rgb_illuminant(table, Le_rgb, lambda)
+    elseif light.kind == LightKind.AMBIENT
+        return light.scale * uplift_rgb_illuminant(table, light.i, lambda)
+    end
+    return SpectralRadiance(0f0)
 end
 
-@propagate_inbounds function evaluate_environment_spectral(
-    light::AmbientLight, lights, table::RGBToSpectrumTable, ray_d::Vec3f, lambda::Wavelengths
-)::SpectralRadiance
-    return light.scale * uplift_rgb_illuminant(table, light.i, lambda)
-end
-
-@propagate_inbounds evaluate_environment_spectral(::Light, lights, ::RGBToSpectrumTable, ::Vec3f, ::Wavelengths) = SpectralRadiance(0f0)
-
-"""The radiance of the lights a ray of `ray_type` that escapes along `ray_d` sees: all of them for `0x00`."""
+"""
+The radiance of the lights a ray of `ray_type` that escapes along `ray_d` sees: all of them for `0x00`.
+Only `LightData` can be at infinity, so the emitting triangles are not looked at.
+"""
 @propagate_inbounds function evaluate_escaped_ray_spectral(
     table::RGBToSpectrumTable, lights::Raycore.StaticMultiTypeSet, ray_d::Vec3f, lambda::Wavelengths,
     ray_type::UInt8 = 0x00,
 )::SpectralRadiance
-    return mapreduce(evaluate_visible_environment, +, lights, lights, table, ray_d, lambda, ray_type;
-                     init=SpectralRadiance(0f0))
+    L = SpectralRadiance(0f0)
+    flat = flat_lights(lights)
+    for j in eachindex(flat)
+        @inbounds L += evaluate_visible_environment(flat[j], lights, table, ray_d, lambda, ray_type)
+    end
+    return L
 end
 
 @propagate_inbounds evaluate_visible_environment(light, lights, table, ray_d, lambda, ray_type::UInt8) =
     sees_light(hidden_rays(light), ray_type) ? evaluate_environment_spectral(light, lights, table, ray_d, lambda) :
     SpectralRadiance(0f0)
 
-@propagate_inbounds function env_light_pdf_single(light::EnvironmentLight, lights, wi::Vec3f)::Float32
-    return pdf_li_spectral(lights, light, Point3f(0f0, 0f0, 0f0), wi)
+"""
+The density of sampling `light` in direction `wi` (per solid angle): an environment's, by its map.
+The ambient light is not sampled (see `sample_light_spectral`), and the others are delta lights or
+triangles, which an escaped ray does not reach.
+"""
+@propagate_inbounds function env_light_pdf_single(light::LightData, lights, wi::Vec3f)::Float32
+    light.kind == LightKind.ENVIRONMENT || return 0f0
+    env = environment_map(light, lights)
+    uv = direction_to_uv(wi, env.rotation)
+    return pdf(env.distribution, uv, lights) / (4f0 * Float32(π))
 end
 
-@propagate_inbounds env_light_pdf_single(::AmbientLight, lights, ::Vec3f)::Float32 = 0f0
-
-@propagate_inbounds env_light_pdf_single(::Light, lights, ::Vec3f)::Float32 = 0f0
+@propagate_inbounds env_light_pdf_single(::DiffuseAreaLight, lights, ::Vec3f)::Float32 = 0f0
 
 @propagate_inbounds function compute_env_light_pdf(lights::Raycore.StaticMultiTypeSet, ray_d::Vec3f)::Float32
-    return mapreduce(env_light_pdf_single, +, lights, lights, ray_d; init=0f0)
+    total = 0f0
+    flat = flat_lights(lights)
+    for j in eachindex(flat)
+        @inbounds total += env_light_pdf_single(flat[j], lights, ray_d)
+    end
+    return total
 end
+
+# What the kernels ask of every light with `with_index`; the light set's other slot, `LightData`,
+# never emits from a surface.
+@propagate_inbounds arealight_Le(::LightData, lights, table, wo, n, uv, lambda) = SpectralRadiance()
 
 # ============================================================================
 # MIS and Direct Lighting

@@ -288,31 +288,37 @@ end
         rec = work.hit
         primitive = Raycore.hit_primitive(accel, rec)
         mi = media_interfaces[resolve_mi_idx(rec.custom, primitive)]
-        # Null-material surface (pbrt `Material "interface"` / nullptr): no BSDF,
-        # so no shading kernel to go to. Its emission, then the ray goes on at the
-        # same depth with the medium swapped, as in the trace.
-        if !Raycore.is_valid(mi.material)
+        # The emission of an area light the ray reached, whatever the surface's
+        # material, as in the trace.
+        has_material = Raycore.is_valid(mi.material)
+        arealight_id = primitive.metadata.arealight_id
+        if arealight_id > UInt32(0) || !has_material
             bary = Raycore.hit_barycentric(accel, rec)
             geom = vp_compute_surface_geometry(primitive, bary, work.ray.o, ray_d, work.t_max)
             wo = -ray_d
             accumulate_arealight_hit!(pixel_L, lights, rgb2spec_table,
                 bvh_nodes, light_to_bit_trail, num_infinite_lights, num_bvh_lights,
-                primitive.metadata.arealight_id, geom.n, geom.uv, wo,
+                arealight_id, geom.n, geom.uv, wo,
                 work, beta, r_u, r_l, Raycore.area(primitive), work.t_max)
-            new_medium = null_crossing_medium(mi, work.medium_idx, ray_d, geom.n)
-            new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d), d=ray_d,
-                                  t_max=Inf32, time=0f0)
-            push!(next_ray_queue, VPRayWorkItem(
-                new_ray, work.depth,
-                work.lambda, work.pixel_index,
-                beta, r_u, r_l,
-                work.prev_intr_p, work.prev_intr_n,
-                work.eta_scale,
-                work.specular_bounce, work.any_non_specular_bounces,
-                new_medium, work.ray_type))
-            return
+            # Null-material surface (pbrt `Material "interface"` / nullptr): no BSDF,
+            # so no shading kernel to go to. After its emission, the ray goes on at
+            # the same depth with the medium swapped, as in the trace.
+            if !has_material
+                new_medium = null_crossing_medium(mi, work.medium_idx, ray_d, geom.n)
+                new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d), d=ray_d,
+                                      t_max=Inf32, time=0f0)
+                push!(next_ray_queue, VPRayWorkItem(
+                    new_ray, work.depth,
+                    work.lambda, work.pixel_index,
+                    beta, r_u, r_l,
+                    work.prev_intr_p, work.prev_intr_n,
+                    work.eta_scale,
+                    work.specular_bounce, work.any_non_specular_bounces,
+                    new_medium, work.ray_type))
+                return
+            end
         end
-        wants_shading(work.depth, max_depth, primitive.metadata.arealight_id, material_queues, mi.material) || return
+        wants_shading(work.depth, max_depth, material_queues, mi.material) || return
         arrival = VPRayWorkItem(
             Raycore.Ray(o=work.ray.o, d=ray_d, t_max=work.ray.t_max, time=work.ray.time),
             work.depth, work.lambda, work.pixel_index,

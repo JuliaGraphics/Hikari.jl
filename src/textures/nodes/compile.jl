@@ -435,7 +435,7 @@ function _compile(order::Vector{NodeCore}, root, kind::UInt32)
     result_wide = root !== nothing && _width(root) == 3 ? UInt16(1) : UInt16(0)
     push!(instructions, (NodeOp.RESULT, (0x00, 0x00, 0x00), _pad(UInt8[], NODE_OUTS, NO_SLOT), 0x00,
                          _pad(result_args, NODE_ARGS, NO_SLOT), result_wide, _pad(Float32[], NODE_ARGS, 0f0)))
-    F = features | _stack_bits(max(used, 1))
+    F = node_tier(features, max(used, 1))
     return CompiledProgram([NodeInstr{F}(fields...) for fields in instructions], data)
 end
 

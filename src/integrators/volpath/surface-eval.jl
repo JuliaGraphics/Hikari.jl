@@ -398,9 +398,10 @@ write/read of two `pixel_samples_direct_*` arrays per bounce — measured as
     # direct lighting uses dim+1 (1D light select) and dim+3 (2D light pos).
     px, py, sample_idx = path_pixel_sample(sobol_rng, work.pixel_index, sample_idx)
     base_dim = Int32(6) + Int32(7) * work.depth
-    light_select = sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(1))
-    u_light_x, u_light_y = sample_2d(sobol_rng, px, py, sample_idx, base_dim + Int32(3))
-    u_light = Point2f(u_light_x, u_light_y)
+    # A scene of one light leaves nothing to choose: `bvh_sample_light` picks it whatever the
+    # sample, so it is not drawn.
+    light_select = num_infinite_lights + num_bvh_lights == Int32(1) ? 0f0 :
+        sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(1))
 
     light_idx, light_pmf = bvh_sample_light(
         bvh_nodes, infinite_light_indices,
@@ -411,6 +412,7 @@ write/read of two `pixel_samples_direct_*` arrays per bounce — measured as
         return
     end
 
+    u_light = light_sample_u(lights, light_idx, sobol_rng, px, py, sample_idx, base_dim + Int32(3))
     light_sample = sample_light_spectral(
         rgb2spec_table, lights, light_idx, work.pi, work.lambda, u_light,
     )
@@ -524,7 +526,7 @@ carrier, applies Russian roulette, pushes the continuation ray."""
     rng = sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(4))
     u_x, u_y = sample_2d(sobol_rng, px, py, sample_idx, base_dim + Int32(6))
     u = Point2f(u_x, u_y)
-    rr_sample = sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(7))
+    rr_sample = () -> sample_1d(sobol_rng, px, py, sample_idx, base_dim + Int32(7))
 
     regularize = regularizes(work, media, do_regularize)
     tfc = compute_texture_filter_context(work, camera, samples_per_pixel)
@@ -651,9 +653,9 @@ end
     vp_shade_surface_hit!(ref, surface_hits, cur, arrivals, …)
 
 Expand one surface hit and shade it with its material (`shaded_type(ref)`): the surface from the
-hit record, the bump-perturbed shading frame, the emission of an area light it landed on
-(MIS-weighted against light sampling), then the material's BSDF sampling and direct lighting
-(`vp_shade_resolved_hit!`).
+hit record, the bump-perturbed shading frame, then the material's BSDF sampling and direct lighting
+(`vp_shade_resolved_hit!`). The emission of an area light it landed on the kernel that found the
+hit added (`accumulate_arealight_hit!`).
 """
 @propagate_inbounds function vp_shade_surface_hit!(
     ref::CapacityRef{M, C, S}, surface_hits, cur, arrivals,
@@ -697,18 +699,13 @@ end
     camera = camera_ref[Int32(1)]
     (; work, rec, primitive, bary, mi, geom, wo) = expanded_hit(ref.idx, surface_hits, cur, arrivals, accel,
                                                                media_interfaces)
-    t_hit = rec.t
     # The mesh's material; a `MixMaterial` picks its component here, per hit.
     resolved = shaded_material(T, materials, mi.material, geom.pi, wo,
         TextureFilterContext(geom.uv, primitive.metadata.primitive_index, bary, geom.pi))
 
-    # A mix that resolved to no material: emission, then the ray goes on, as at a
-    # surface without a material in the trace.
+    # A mix that resolved to no material: the ray goes on, as at a surface without a
+    # material in the trace.
     if !Raycore.is_valid(resolved)
-        accumulate_arealight_hit!(pixel_L, lights, rgb2spec_table,
-            bvh_nodes, light_to_bit_trail, num_infinite_lights, num_bvh_lights,
-            primitive.metadata.arealight_id, geom.n, geom.uv, wo,
-            work, work.beta, work.r_u, work.r_l, Raycore.area(primitive), t_hit)
         ray_d = -wo
         new_medium = null_crossing_medium(mi, work.medium_idx, ray_d, geom.n)
         new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d), d=ray_d,
@@ -735,10 +732,6 @@ end
         geom.uv, resolved, mi,
         primitive.metadata.primitive_index, bary,
     )
-    accumulate_arealight_hit!(pixel_L, lights, rgb2spec_table,
-        bvh_nodes, light_to_bit_trail, num_infinite_lights, num_bvh_lights,
-        primitive.metadata.arealight_id, hit_work.n, hit_work.uv, wo,
-        hit_work, hit_work.beta, hit_work.r_u, hit_work.r_l, Raycore.area(primitive), t_hit)
 
     # A concrete material is the queue's type, read by its slot at compile time.
     # A mix's component was picked above, so it is dispatched on its key.

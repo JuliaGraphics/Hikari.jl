@@ -290,25 +290,31 @@ end
         @test at(shared.color + shared, x) ≈ at(shared.color, x) + at(shared, x)
     end
 
-    @testset "programs carry the node families and stack they use" begin
+    @testset "programs carry the tier of the node families they use, and its stack" begin
         features(g) = typeof(Hikari.compile_nodes(g)).parameters[1]
         p = xyz()
         F = Hikari.NodeFeature
+        tiers = Hikari.NODE_TIERS
         families = ~(UInt32(0x3) << Hikari.STACK_SHIFT | F.TEXTURE)
-        @test features(p.x * 2 + 1) & families == 0
-        @test features(sin(p.x) * 2) & families == F.MATH_TRIG
+        tier(g) = features(g) & families
+        @test tier(p.x * 2 + 1) == tiers[1]
+        @test tier(sin(p.x) * 2) == tiers[4]
         # A texture's program says so, a shader's never does: a texture read runs only the former.
         @test features(p.x * 2 + 1) & F.TEXTURE == F.TEXTURE
         shader = Hikari.ShaderGraph(Hikari.shader_node(Hikari.Principled(base_color = noise(p).color)))
         @test typeof(Hikari.compile_shader(shader.closures)).parameters[1] & F.TEXTURE == 0
-        @test features(floor(p) + sqrt(p)) & (F.MATH_ROUND | F.MATH_POWER | F.MATH_TRIG) == F.MATH_ROUND | F.MATH_POWER
+        @test tier(floor(p) + sqrt(p)) == tiers[4]
+        @test tier(mix((1, 0, 0), (0, 0, 1), p.x; blend = :screen)) == tiers[4]
+        # a procedural texture's program keeps its exact families: no tier holds them
         @test features(noise(p)) & (F.NOISE | F.NOISE_DIMS | F.NOISE_TYPES | F.VORONOI) == F.NOISE
         @test features(noise(p; dimensions = 4, type = :ridged_multifractal)) & (F.NOISE_DIMS | F.NOISE_TYPES) == F.NOISE_DIMS | F.NOISE_TYPES
         @test features(voronoi(p; feature = :smooth_f1)) & (F.VORONOI | F.VORONOI_SMOOTH | F.VORONOI_EDGE) == F.VORONOI | F.VORONOI_SMOOTH
-        @test features(mix((1, 0, 0), (0, 0, 1), p.x; blend = :screen)) & (F.MIX | F.BLEND) == F.MIX | F.BLEND
-        @test Hikari._stack_size(features(sin(p.x))) == 16
+        @test Hikari._stack_size(features(p.x * 2 + 1)) == 16
+        @test Hikari._stack_size(features(sin(p.x))) == 64
         terms = [sin(p * k) for k in 1:12]
         @test Hikari._stack_size(features(reduce(+, terms) + reduce(+, [t * t for t in terms]))) == 64
+        # a program that needs more stack than its tier gives takes the next tier
+        @test Hikari.node_tier(F.IMAGE, 20) == tiers[3] | UInt32(1) << Hikari.STACK_SHIFT
     end
 
     @testset "alpha does not run a node program" begin

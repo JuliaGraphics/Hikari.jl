@@ -33,7 +33,7 @@ function signatures()
     tail = (hit_queue,ray_queue,ray_queue,ray_queue,A(Float32),A(Float32),
         accel,C(H.MediumInterfaceIdx),media,materials,lights,rgb,A(H.LightBVHNode),
         A(Int32),A(UInt32),Int32,Int32,Int32,Int32,Bool,Bool,
-        H.SobolRNG{A(UInt32)},A(Int32),A(H.PerspectiveCamera),Int32,Int32)
+        H.SobolRNG,A(Int32),A(H.PerspectiveCamera),Int32,Int32)
     return [Tuple{typeof(H.gpu_vp_shade_kernel!),context,Q,tail...} for Q in only(queues).parameters]
 end
 

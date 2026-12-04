@@ -1,6 +1,6 @@
 precompile_device_types() = Mantle.precompile_device_types()
 
-# Describe the common opaque triangle/point-light dispatch without allocating
+# Describe the common opaque triangle dispatch without allocating
 # arrays or initializing a device. Keep this in sync with shade_pass!; a test
 # compares these signatures with those of real recorded shading dispatches.
 function precompile_shader_signatures(device::Type{<:Mantle.Device}; hw_accel::Bool = true)
@@ -27,13 +27,16 @@ function precompile_shader_signatures(device::Type{<:Mantle.Device}; hw_accel::B
     end
     media = StaticMultiTypeSet{Tuple{},Tuple{}}
     textures = Tuple{A(A(LookupValue)),A(A(NodeInstr{NodeFeature.CLOSURES}))}
-    materials = Raycore.SetView{(),(1,3),Tuple{},textures}
-    lights = StaticMultiTypeSet{Tuple{A(PointLight{RGBSpectrum})},Tuple{}}
+    # After the two texture slots every scene's materials have from the start (`Scene`).
+    materials = Raycore.SetView{(),(3,5),Tuple{},textures}
+    # Every scene's lights (`light_set`).
+    lights = StaticMultiTypeSet{Tuple{A(LightData),A(DiffuseAreaLight)},
+                                Tuple{A(A(RGBSpectrum,2)),A(A(Float32,2)),A(A(Float32,1))}}
     rgb = RGBToSpectrumTable{A(Float32),A(Float32,5),A(Float32)}
     tail = (hit_queue,ray_queue,ray_queue,ray_queue,A(Float32),shadow_queue,A(Float32),
         accel,A(MediumInterfaceIdx),media,materials,lights,rgb,A(LightBVHNode),
         A(Int32),A(UInt32),Int32,Int32,Int32,Int32,Bool,Bool,
-        SobolRNG{A(UInt32)},A(Int32),A(PerspectiveCamera),Int32,Int32)
+        SobolRNG,A(Int32),A(PerspectiveCamera),Int32,Int32)
     return [Tuple{typeof(gpu_vp_shade_kernel!),context,Q,tail...} for Q in queues.parameters]
 end
 

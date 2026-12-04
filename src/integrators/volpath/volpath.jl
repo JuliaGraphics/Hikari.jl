@@ -666,7 +666,7 @@ function render!(
     lanes = wave_lanes(samples, width * height, path_limit)
     plans = vp.state === nothing ? nothing : vp.state.plans
     if plans === nothing || plans.framebuffer !== img || !holdscamera(vp.perrun, camera) ||
-       vp.state.sobol_rng.lanes != lanes
+       wave_lanes(vp.state) != lanes
         rebuild_render_state!(vp, scene, film, camera, backend, initial_medium, lanes, path_limit)
         plans = (vp.state::VolPathState).plans
     end
@@ -718,7 +718,8 @@ function wave_path_limit(budget::Integer)
 end
 # Other GPU allocations can change the reported budget between frames. Keep
 # the original bound for this state instead of repeatedly rebuilding its plans.
-wave_path_limit(vp::VolPath, dev) = vp.state === nothing ? wave_path_limit(dev) : vp.path_limit
+# Typed: a device's budget is not inferable, and an untyped limit made every sample's loop dynamic.
+wave_path_limit(vp::VolPath, dev)::Int = vp.state === nothing ? wave_path_limit(dev) : vp.path_limit
 
 """
     wave_lanes(samples, n_pixels, path_limit=WAVE_PATHS) -> Int
@@ -731,12 +732,18 @@ function wave_lanes(samples::Integer, n_pixels::Integer, path_limit::Integer = W
     return findlast(k -> samples % k == 0, 1:most)
 end
 
+# What `state` was built for. Not inlined, so it runs for the state's concrete type: read
+# through `VolPath`'s `state` field, whose type is abstract, the sampler came back boxed,
+# 32 bytes a sample.
+@noinline wave_lanes(state::VolPathState) = state.sobol_rng.lanes
+
 """
 Whether a ray can reach anything that emits: a light that is not a point or a direction (an
-area light, the sky), or a material's own emission (`emits`).
+area light, the sky), or a material's own emission (`emits`). Of the lights, the host's set:
+what kind a light is is in its value, not its type.
 """
-@inline emission_reachable(lights::Raycore.StaticMultiTypeSet, materials::Raycore.StaticMultiTypeSet) =
-    reduce(|, map(v -> !is_δ_light(eltype(v)), lights.data); init = false) ||
+emission_reachable(lights::Raycore.MultiTypeSet, materials::Raycore.StaticMultiTypeSet) =
+    !isempty(lights.data_vectors[DiffuseAreaLight]) || any(l -> !is_δ_light(l.kind), flat_lights(lights)) ||
     reduce(|, map(v -> emits(eltype(v)), materials.data); init = false)
 
 """Whether a ray can pass a surface without scattering: an interface without a material."""
@@ -771,7 +778,7 @@ function rebuild_render_state!(vp::VolPath, scene::AbstractScene, film::Film,
     if vp.state === nothing ||
        vp.state.width != width ||
        vp.state.height != height ||
-       vp.state.sobol_rng.lanes != lanes ||
+       wave_lanes(vp.state) != lanes ||
        vp.state.num_lights != n_lights ||
        # Queues allocated as capacity-1 placeholders (the medium queues and the
        # arrivals of a scene without media) must grow if a scene that needs them
@@ -837,7 +844,7 @@ function rebuild_render_state!(vp::VolPath, scene::AbstractScene, film::Film,
                    vp.max_component_value, vp.max_depth;
                    has_media = has_media,
                    has_lights = length(lights) > 0,
-                   emitters_reachable = emission_reachable(lights, materials),
+                   emitters_reachable = emission_reachable(scene.lights, materials),
                    crossings = has_crossings(media_interfaces))
     # The typed handle to what the plans just made. The union names the camera
     # types a sample can be rendered with; another is a plan the field cannot

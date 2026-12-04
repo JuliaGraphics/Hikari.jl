@@ -20,7 +20,7 @@ import Raycore
         @test length(scene.lights) == 2
         lights = [scene.lights[key] for key in keys]
         @test all(l -> l.scale == 2f0 / Hikari.D65_PHOTOMETRIC && l.two_sided, lights)
-        @test lights[1].Le === lights[2].Le
+        @test lights[1].image == lights[2].image != 0
         @test all(c -> c == Hikari.RGBSpectrum(v), Array(only(scene.lights.texture_gpu_arrays)))
     end
     Hikari.update_material!(scene, handle, Hikari.NullMaterial())

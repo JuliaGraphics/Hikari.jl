@@ -251,7 +251,7 @@ function VolPathState(
     end
 
     # Create SobolRNG (allocated once, reused across frames)
-    sobol_rng = SobolRNG(mem, sampler_seed, width, height, samples_per_pixel; lanes)
+    sobol_rng = SobolRNG(sampler_seed, width, height, samples_per_pixel; lanes)
 
     return VolPathState(
         backend,

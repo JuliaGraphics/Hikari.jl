@@ -30,11 +30,6 @@ struct DirectionalLight{S<:Spectrum} <: Light
         new{S}(l.light_to_world, l.world_to_light, l.i, l.scale, l.direction, hidden)
 end
 
-# Directional lights are delta lights (emit along a single direction)
-is_δ_light(::Type{<:DirectionalLight}) = true
-# Directional lights are infinite (at infinity)
-is_infinite_light(::DirectionalLight) = true
-is_infinite_light(::Type{<:DirectionalLight}) = true
 
 """
     DirectionalLight(rgb::RGB{Float32}, direction; illuminance=nothing)

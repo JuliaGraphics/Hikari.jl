@@ -228,15 +228,12 @@ end
 
 Compute LightBounds for a light. Returns `nothing` for infinite lights.
 """
-light_bounds(::Light) = nothing  # Default: infinite lights have no bounds
-# 2-arg form for with_index dispatch (scene_radius unused by light_bounds)
-light_bounds(light, ::Float32) = light_bounds(light)
-
-# PointLight: isotropic point emitter
-function light_bounds(light::PointLight)
+function light_bounds(light::LightData)
+    k = light.kind
+    (k == LightKind.POINT || k == LightKind.SPOT) || return nothing
     p = light.position
-    phi = 4f0 * Float32(π) * light.scale * luminance(light.i)
-    LightBounds(
+    phi = 4f0 * Float32(π) * light.scale * light.brightness
+    k == LightKind.POINT && return LightBounds(
         Raycore.Bounds3(p, p),
         Vec3f(0f0, 0f0, 1f0),  # Arbitrary direction (isotropic)
         phi,
@@ -244,15 +241,7 @@ function light_bounds(light::PointLight)
         Float32(cos(π / 2)),    # cosθ_e = 0
         false,
     )
-end
-
-# SpotLight: directional point emitter
-function light_bounds(light::SpotLight)
-    p = light.position
-    # Direction in world space: +Z in local space transformed to world
-    w = normalize(Vec3f(light.light_to_world(Vec3f(0f0, 0f0, 1f0))))
-    phi = 4f0 * Float32(π) * light.scale * luminance(light.i)
-
+    # Spot light: its axis, the cone's +z in world space.
     # cosθ_e = cos(acos(cosFalloffEnd) - acos(cosFalloffStart))
     # Following pbrt-v4 lights.cpp:1374
     cosθ_e = Float32(cos(acos(light.cos_total_width) - acos(light.cos_falloff_start)))
@@ -260,16 +249,17 @@ function light_bounds(light::SpotLight)
     if cosθ_e == 1f0 && light.cos_total_width != light.cos_falloff_start
         cosθ_e = 0.999f0
     end
-
-    LightBounds(
+    return LightBounds(
         Raycore.Bounds3(p, p),
-        w,
+        light.direction,
         phi,
         light.cos_falloff_start,
         cosθ_e,
         false,
     )
 end
+# 2-arg form for with_index dispatch (scene_radius unused by light_bounds)
+light_bounds(light, ::Float32) = light_bounds(light)
 
 # DiffuseAreaLight: triangle emitter
 function light_bounds(light::DiffuseAreaLight)
@@ -279,8 +269,9 @@ function light_bounds(light::DiffuseAreaLight)
     bounds = union(bounds, Raycore.Bounds3(light.vertices[3], light.vertices[3]))
 
     # Power: π * (twoSided ? 2 : 1) * area * scale * luminance(Le)
+    # (an image's is not looked at: the scale stands in for it)
     sided_factor = light.two_sided ? 2f0 : 1f0
-    Le_lum = light.Le isa RGBSpectrum ? luminance(light.Le) : light.scale
+    Le_lum = light.image == Int32(0) ? luminance(light.Le) : light.scale
     phi = Float32(π) * sided_factor * light.area * light.scale * Le_lum
 
     # Normal direction (triangle is flat → cosθ_o = 1)

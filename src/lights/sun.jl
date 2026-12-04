@@ -38,11 +38,6 @@ struct SunLight{S<:Spectrum} <: Light
                l.corona_falloff, hidden)
 end
 
-# Sun lights are delta lights (emit along a single direction)
-is_δ_light(::Type{<:SunLight}) = true
-# Sun lights are infinite (at infinity)
-is_infinite_light(::SunLight) = true
-is_infinite_light(::Type{<:SunLight}) = true
 
 # Convenience constructor without transformation (for direct spectrum input)
 function SunLight(l::S, direction::Vec3f, scale::Float32=1f0; kwargs...) where S<:Spectrum

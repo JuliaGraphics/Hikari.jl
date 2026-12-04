@@ -24,8 +24,6 @@ struct PointLight{S<:Spectrum} <: Light
         new{S}(l.light_to_world, l.world_to_light, l.i, l.scale, l.position, hidden)
 end
 
-# Point lights are delta lights (emit from a single point)
-is_δ_light(::Type{<:PointLight}) = true
 
 function PointLight(position, i::S, scale::Float32=1f0) where S<:Spectrum
     PointLight(translate(Vec3f(position)), i, scale)

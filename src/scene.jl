@@ -55,10 +55,19 @@ sync!(scene)  # Build acceleration structure
 default_accel(backend, ::Val{false}) = TLAS(backend; primtype = Raycore.Triangle{TriangleMeta})
 # Val{true} defined in hw-rt.jl -> HWTLAS(backend) for any HW-capable backend
 
-function Scene(; backend=Mantle.defaultbackend(), accel=nothing, hw_accel::Bool=false)
+"""
+    Scene(; backend, accel, hw_accel, material_textures)
+
+An empty scene. Its materials have slots for the kinds of texture in `material_textures`
+(`(element type, dimensions)`) from the start, and its lights are a `light_set`. So no kernel
+depends on whether a scene has textures of these kinds or lights of a kind, or in which order they
+came, and the kernels compiled for one scene run another's.
+"""
+function Scene(; backend=Mantle.defaultbackend(), accel=nothing, hw_accel::Bool=false,
+                material_textures = ((RGBSpectrum, 2), (Float32, 2)))
     tlas = accel !== nothing ? accel : default_accel(backend, Val(hw_accel))
-    lights = MultiTypeSet(backend)
-    materials = MultiTypeSet(backend)
+    lights = light_set(backend)
+    materials = MultiTypeSet(backend; textures = material_textures)
     media = MultiTypeSet(backend)
     media_interfaces = Mantle.devicearray(backend, MediumInterfaceIdx, 0)
     Scene(lights, tlas, materials, media, media_interfaces, Ref((Bounds3(), Sphere(Point3f(0), 0f0))))
@@ -186,8 +195,9 @@ end
     update_light!(scene, key, light; visibility = nothing)
 
 Replace the light stored under `key` — what `push!(scene.lights, light)`
-returned — in place, keeping its [`Visibility`](@ref) unless `visibility` is given. The same concrete type only, as every `MultiTypeSet`
-update: a light that moves or dims is this, a different kind of light is not.
+returned — in place, keeping its [`Visibility`](@ref) unless `visibility` is given. Any
+light but an emitting triangle can replace any other: all are a `LightData`, and an
+environment's textures go where the replaced one's were.
 
 The slot is written where it lies, so recorded plans, which read the lights
 from that buffer, stay valid: a light following the camera used to throw them

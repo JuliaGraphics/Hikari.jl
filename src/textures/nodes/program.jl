@@ -78,10 +78,11 @@ const PARAMETER_BUMP  = UInt8(61)
 end
 
 """
-The node families a program uses, as bits of the type parameter of its instructions. The
-interpreter for a program is compiled with only those families, as Cycles compiles its kernels
-for the nodes a scene uses: one function holding every node takes the registers of the heaviest
-one, which slows down and enlarges every program.
+The node families a program can use, as bits of the type parameter of its instructions. The
+interpreter for a program is compiled with only those families: one function holding every
+node takes the registers of the heaviest one, which slows down and enlarges every program. A
+program does not get exactly the families it uses, though, but the smallest of a few tiers
+holding them ([`node_tier`](@ref Hikari.node_tier)).
 """
 module NodeFeature
 const BLEND          = UInt32(1) << 0
@@ -132,6 +133,53 @@ const STACK_SHIFT = 30
 
 @inline _stack_size(F::UInt32) = 16 << Int((F >> STACK_SHIFT) & 0x3)
 _stack_bits(used::Int) = UInt32(findfirst(>=(used), NODE_STACK_SIZES) - 1) << STACK_SHIFT
+
+"""
+The feature sets programs are compiled for, as Cycles builds its kernels for a few feature
+sets and not for each scene's exact nodes: whatever nodes a scene's programs use, their
+interpreters are a handful, and a build that compiled those runs any scene's programs. Each
+tier holds the one before:
+
+ 1. no node family: constants, what a plain colour compiles to
+ 2. image textures
+ 3. images and bump: what the fused programs of native (pbrt) materials may use
+ 4. every family but the procedural textures
+
+with the stack its programs get (`NODE_TIER_STACKS`). A program with a procedural texture
+keeps its exact families ([`node_tier`](@ref)).
+"""
+const NODE_TIERS = let F = NodeFeature
+    image = F.IMAGE
+    bump = image | F.BUMP | F.PBRT_BUMP
+    general = bump | F.BLEND | F.COLOR | F.RAMP | F.VECTOR | F.VECTOR_MATH | F.RANGE | F.MIX |
+              F.MATH_TRIG | F.MATH_POWER | F.MATH_ROUND | F.MATH_COMPARE | F.ATTRIBUTE
+    (UInt32(0), image, bump, general)
+end
+const NODE_TIER_STACKS = (16, 16, 32, 64)
+
+"""
+    node_tier(features, used) -> UInt32
+
+The type parameter of a program that uses the node families `features` and a stack of `used`
+floats: the smallest of `NODE_TIERS` holding those families, with that tier's stack, or the
+next tier where the stack does not fit. The bits that say what kind of program it is
+(`CLOSURES`, `TEXTURE`) are kept.
+
+A program no tier holds, one with a procedural texture, or one whose stack none of them
+gives, keeps its exact families and the stack it needs. An interpreter of every procedural
+family would be one program for all of them, but it is large: on a CPU's Vulkan (lavapipe)
+each kernel it was in took gigabytes to compile, and Hikari's documentation outgrew the
+16 GB of a CI runner.
+"""
+function node_tier(features::UInt32, used::Int)
+    kind = features & (NodeFeature.CLOSURES | NodeFeature.TEXTURE)
+    families = features & ~kind
+    for (tier, stack) in zip(NODE_TIERS, NODE_TIER_STACKS)
+        families & ~tier == 0 && used <= stack && return tier | kind | _stack_bits(stack)
+    end
+    used <= NODE_STACK || error("a node program needs a stack of $used floats; at most $NODE_STACK fit")
+    return features | _stack_bits(used)
+end
 const NODE_ARGS = 10
 const NODE_OUTS = 5
 const NO_SLOT = 0x00

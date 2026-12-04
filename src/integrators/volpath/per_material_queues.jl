@@ -376,7 +376,8 @@ function values_set(@nospecialize(materials::StaticMultiTypeSet), @nospecialize(
     D, X = typeof(materials).parameters
     data = (findfirst(V -> eltype(V) === T, D.parameters),)
     families = program_families(T)
-    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by_values(eltype(eltype(A)), families))
+    textures = Tuple(i for (i, A) in enumerate(X.parameters) if
+                     read_by_values(eltype(eltype(A)), families) && holds(materials, i))
     return Raycore.setview(materials, data, textures)
 end
 
@@ -399,11 +400,12 @@ function closure_set(@nospecialize(materials::StaticMultiTypeSet))
         # kernel needs only its program and lookup tables; unrelated image or
         # procedural array types must not change its compilation signature.
         textures = Tuple(i for (i, A) in enumerate(X.parameters) if
-            eltype(eltype(A)) === LookupValue || eltype(eltype(A)) === NodeInstr{NodeFeature.CLOSURES})
+            (eltype(eltype(A)) === LookupValue || eltype(eltype(A)) === NodeInstr{NodeFeature.CLOSURES}) &&
+            holds(materials, i))
         return Raycore.setview(materials, data, textures)
     end
     families = (NodeFeature.CLOSURES, Iterators.flatten(alpha_families(types[i]) for i in data)...)
-    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families))
+    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families) && holds(materials, i))
     return Raycore.setview(materials, data, textures)
 end
 
@@ -434,7 +436,7 @@ function shade_set(@nospecialize(materials::StaticMultiTypeSet), @nospecialize(T
     types = map(eltype, D.parameters)
     data = Tuple(i for (i, M) in enumerate(types) if M === T || may_cut(M))
     families = (program_families(T)..., Iterators.flatten(alpha_families(types[i]) for i in data)...)
-    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families))
+    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families) && holds(materials, i))
     return Raycore.setview(materials, data, textures)
 end
 
@@ -456,24 +458,31 @@ function cut_set(@nospecialize(materials::StaticMultiTypeSet))
     data = Tuple(i for (i, M) in enumerate(types) if may_cut(M))
     isempty(data) && return Raycore.setview(materials, (), ())
     families = Tuple(Iterators.flatten(alpha_families(types[i]) for i in data))
-    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families))
+    textures = Tuple(i for (i, A) in enumerate(X.parameters) if read_by(eltype(eltype(A)), families) && holds(materials, i))
     return Raycore.setview(materials, data, textures)
 end
+
+"""
+Whether texture slot `i` of `materials` holds a texture. A scene's sets have slots for the usual
+kinds of texture from the start (`Scene`); a view leaves out the empty ones, so a kernel does
+not read, and is not compiled for, a kind of texture its scene has none of.
+"""
+holds(materials::StaticMultiTypeSet, i::Int) = !isempty(materials.textures[i])
 
 # ─────────────────────────────────────────────────────────────────────────────
 # enqueue_surface_hit! — the hit's index into its material slot's segment
 # ─────────────────────────────────────────────────────────────────────────────
 
 """
-    wants_shading(depth, max_depth, arealight_id, queues, mat_idx) -> Bool
+    wants_shading(depth, max_depth, queues, mat_idx) -> Bool
 
 Whether a surface hit goes to its material's shading kernel: every hit below the
-depth limit, and at the limit one that can add light there, on an area light or
-with a material that emits (`vp_shade_resolved_hit!` shades nothing else there).
+depth limit, and at the limit one with a material that emits (`vp_shade_resolved_hit!`
+shades nothing else there). An area light's emission the kernel that found the hit
+adds (`accumulate_arealight_hit!`).
 """
-@propagate_inbounds wants_shading(depth::Int32, max_depth::Int32, arealight_id::UInt32, queues::MaterialQueues,
-                                  mat_idx::SetKey) =
-    depth < max_depth || arealight_id > UInt32(0) || queues.emits[mat_idx.type_idx]
+@propagate_inbounds wants_shading(depth::Int32, max_depth::Int32, queues::MaterialQueues, mat_idx::SetKey) =
+    depth < max_depth || queues.emits[mat_idx.type_idx]
 
 """
     enqueue_surface_hit!(queues, surface_hits, mat_idx, hit::VPSurfaceHit)
