@@ -14,6 +14,7 @@ const TEST_FILES = [
     "test_fem_material.jl",
     "test_nanofluids.jl",
     "test_nanoleaf_faces.jl",
+    "test_software_levelset.jl",
     "test_nanofield.jl",
     "test_frame_data.jl",
     "test_packed_majorants.jl",

@@ -56,16 +56,24 @@ default_accel(backend, ::Val{false}) = TLAS(backend; primtype = Raycore.Triangle
 # Val{true} defined in hw-rt.jl -> HWTLAS(backend) for any HW-capable backend
 
 """
-    Scene(; backend, accel, hw_accel, material_textures)
+    Scene(; backend, accel, procedural=false, hw_accel=procedural, material_textures)
 
 An empty scene. Its materials have slots for the kinds of texture in `material_textures`
 (`(element type, dimensions)`) from the start, and its lights are a `light_set`. So no kernel
 depends on whether a scene has textures of these kinds or lights of a kind, or in which order they
-came, and the kernels compiled for one scene run another's.
+came, and the kernels compiled for one scene run another's. Use `procedural=true` to trace
+level sets. Set `hw_accel=false` to use software traversal.
 """
-function Scene(; backend=Mantle.defaultbackend(), accel=nothing, hw_accel::Bool=false,
+function Scene(; backend=Mantle.defaultbackend(), accel=nothing, procedural::Bool=false,
+                hw_accel::Bool=procedural,
                 material_textures = ((RGBSpectrum, 2), (Float32, 2)))
-    tlas = accel !== nothing ? accel : default_accel(backend, Val(hw_accel))
+    tlas = if accel !== nothing
+        accel
+    elseif procedural
+        Mantle.procedural_accel(backend, Raycore.Triangle{TriangleMeta}; hardware=hw_accel)
+    else
+        default_accel(backend, Val(hw_accel))
+    end
     lights = light_set(backend)
     materials = MultiTypeSet(backend; textures = material_textures)
     media = MultiTypeSet(backend)
@@ -73,8 +81,9 @@ function Scene(; backend=Mantle.defaultbackend(), accel=nothing, hw_accel::Bool=
     Scene(lights, tlas, materials, media, media_interfaces, Ref((Bounds3(), Sphere(Point3f(0), 0f0))))
 end
 
-function Scene(mesh_material_pairs::Vector{<:Tuple}; lights = (), backend = Mantle.defaultbackend(), accel = nothing, hw_accel::Bool=false)
-    scene = Scene(; backend=backend, accel=accel, hw_accel=hw_accel)
+function Scene(mesh_material_pairs::Vector{<:Tuple}; lights = (), backend = Mantle.defaultbackend(),
+               accel=nothing, procedural::Bool=false, hw_accel::Bool=procedural)
+    scene = Scene(; backend, accel, procedural, hw_accel)
     for light in lights
         push!(scene, light)
     end
@@ -401,7 +410,7 @@ Invariants for callers (see the accel's `sync!` docstrings for detail):
   mutate CPU bookkeeping and mark state dirty. Pair any follow-up
   release of transitively-owned resources with a `sync!` call.
 """
-function sync!(scene::Scene{<:TLAS})
+function sync!(scene::Scene{<:Union{TLAS,Mantle.SoftwareTLAS}})
     # Whether this sync! is about to change anything — the flag Raycore.sync!
     # consumes. Only a sync! that did work invalidates plans; the no-op kind is
     # meant to be called liberally. `transforms_dirty` is deliberately NOT here:
