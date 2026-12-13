@@ -662,7 +662,9 @@ function render!(
     # the state) or a first call. The film and the camera are call ARGUMENTS,
     # which cannot announce themselves; scene mutation never comes through here
     # at all.
-    path_limit = wave_path_limit(vp, mantle_device(backend))
+    # Avoid a dynamic device lookup on the steady-state render path.
+    path_limit = vp.state === nothing ?
+        wave_path_limit(vp, mantle_device(backend))::Int : vp.path_limit
     lanes = wave_lanes(samples, width * height, path_limit)
     plans = vp.state === nothing ? nothing : vp.state.plans
     if plans === nothing || plans.framebuffer !== img || !holdscamera(vp.perrun, camera) ||
@@ -718,7 +720,6 @@ function wave_path_limit(budget::Integer)
 end
 # Other GPU allocations can change the reported budget between frames. Keep
 # the original bound for this state instead of repeatedly rebuilding its plans.
-# Typed: a device's budget is not inferable, and an untyped limit made every sample's loop dynamic.
 wave_path_limit(vp::VolPath, dev)::Int = vp.state === nothing ? wave_path_limit(dev) : vp.path_limit
 
 """
