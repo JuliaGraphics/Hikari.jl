@@ -248,6 +248,11 @@ end
 
 dispatching_probe(x::Vector{Any}) = sin(x[1]) + 1f0
 
+function material_build_probe!(out, args...)
+    @inbounds out[1] = Hikari.material_bxdf(args...)
+    return nothing
+end
+
 @testset "GPU Compatibility: VolPath Kernel Functions" begin
     td = gen_gpu_test_scene()
 
@@ -293,10 +298,18 @@ dispatching_probe(x::Vector{Any}) = sin(x[1]) + 1f0
         @testset "$(nameof(eltype(v)))" for v in td.materials.data
             textures = Mantle.devicetype(device, Hikari.shade_set(td.materials, eltype(v)))
             build = (eltype(v), table, textures, Hikari.VPMaterialEvalWorkItem, Hikari.PerspectiveCamera, Int32, lambda, Bool)
-            @test test_no_dispatch(Hikari.material_bxdf, build)
             bsdf = only(Base.return_types(Hikari.material_bxdf, build;
                                           interp = device_interpreter(device, Hikari.material_bxdf, build)))
             @test isconcretetype(bsdf)
+            if eltype(v) <: Hikari.ShaderMaterial && Mantle.syncbackend(device) isa Mantle.VulkanAPI
+                # JET reports calls in shader nodes that the SPIR-V compiler specializes.
+                # Store the BSDF so kernel compilation must retain its construction.
+                args = Tuple{Lava.LavaDeviceArray{bsdf,1},build...}
+                kernel = Lava.lava_compile_gpu(material_build_probe!, args; features=device.features)
+                @test !isempty(kernel.spirv_bytes)
+            else
+                @test test_no_dispatch(Hikari.material_bxdf, build)
+            end
             @test test_no_dispatch(Hikari.sample_bsdf_spectral,
                 (bsdf, table, textures, Vec3f, Vec3f, Vec3f, tfc_type, lambda, Point2f, Float32, Bool))
             @test test_no_dispatch(Hikari.evaluate_bsdf_spectral,
