@@ -62,7 +62,7 @@ GRMHDSnapshots = "01234567-89ab-cdef-fedc-ba9876543210"
 HikariGRMHDSnapshotsExt = "GRMHDSnapshots"
 
 [sources]
-Mantle = {url = "https://github.com/SimonDanisch/Mantle.jl", rev = "main"}
+Mantle = {url = "https://github.com/SimonDanisch/Mantle.jl", rev = "main", subdir = "Mantle"}
 
 [extras]
 Lava = "3a680b1f-cb25-4bee-9cf7-bc880b76dc8c"

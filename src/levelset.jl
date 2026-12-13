@@ -243,6 +243,13 @@ end
 Base.push!(scene::Scene, ::GeometryBasics.Mesh, mi::UInt32, m::LevelSetSurface;
            transform = Mat4f(LinearAlgebra.I), area_lights = SetKey[]) = push!(scene, m, mi; transform)
 
+function levelset_tree(backend, t::NanoTree)
+    KernelAbstractions.get_backend(t.words) == backend && return t
+    words = Mantle.devicearray(backend, Array(t.words))
+    return NanoTree(words, t.upper, t.lower, t.leaf, t.uppers, t.lowers, t.leaves,
+                    t.roottiles, t.lo, t.voxel, t.background, t.imin, t.imax)
+end
+
 function Base.push!(scene::Scene, m::LevelSetSurface, mi::UInt32; transform = Mat4f(LinearAlgebra.I))
     accel = scene.accel
     Mantle.supports_procedural_traversal(accel) || error("""
@@ -261,7 +268,8 @@ function Base.push!(scene::Scene, m::LevelSetSurface, mi::UInt32; transform = Ma
     handle = push!(accel, blas, transform; instance_id = UInt32(0))
     leaves = Mantle.devicearray(accel.backend, Int32[t.leaf + (l - 1) * NT_LEAF_WORDS for l in keep])
     origins = Mantle.devicearray(accel.backend, org[keep])
-    accel.procedural = LevelSetElements(t, leaves, origins, m.iso, m.rising, UInt32(mi), m.region, m.tile,
+    tree = levelset_tree(accel.backend, t)
+    accel.procedural = LevelSetElements(tree, leaves, origins, m.iso, m.rising, UInt32(mi), m.region, m.tile,
                                         opaque(m.interface), nothing)
     return SceneHandle(scene, mi, handle)
 end
@@ -277,9 +285,7 @@ function Base.push!(scene::Scene{<:Mantle.SoftwareTLAS}, m::LevelSetSurface, mi:
         lo = t.lo + Vec3f(org[l]) * t.voxel
         Bounds3(Point3f(lo), Point3f(lo .+ 8f0 * t.voxel))
     end
-    words = Mantle.devicearray(backend, Array(t.words))
-    tree = NanoTree(words, t.upper, t.lower, t.leaf, t.uppers, t.lowers, t.leaves,
-                    t.roottiles, t.lo, t.voxel, t.background, t.imin, t.imax)
+    tree = levelset_tree(backend, t)
     leaves = Mantle.devicearray(backend, Int32[t.leaf + (l - 1) * NT_LEAF_WORDS for l in keep])
     origins = Mantle.devicearray(backend, org[keep])
     offsets = Dict(o => Int32(t.leaf + (i - 1) * NT_LEAF_WORDS) for (i, o) in enumerate(org))
