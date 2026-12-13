@@ -266,45 +266,49 @@ import .SPIRVTestUtils: check, check_not, check_vendor_safety, spirv_opt_roundtr
     # sample index and camera arrive as one-element device arrays (`GPURef`s), so
     # the tuple no longer named a concrete signature.
     @testset "vp_shade_kernel! — Conductor PiecewiseLinearSpectrum" begin
-        backend = Mantle.defaultbackend()
-        scene = Hikari.Scene(; backend)
-        push!(scene, normal_mesh(Tesselation(Sphere(Point3f(0), 0.5f0), 16)),
-              Hikari.Gold(roughness = 0.1f0))
-        push!(scene, Hikari.PointLight(Point3f(0f0, 2f0, -2f0), Hikari.RGBSpectrum(8f0)))
-        Hikari.sync!(scene)
-        film = Hikari.Film(Point2f(16, 16))
-        camera = Hikari.PerspectiveCamera(Point3f(0f0, 0f0, -3f0), Point3f(0f0), film; fov = 40f0)
-        film = Hikari.Film(backend, film)
-        Hikari.clear!(film)
+        if :vulkan ∉ Mantle.availablebackends()
+            @test_skip "Capturing the rendered shader requires a Vulkan backend"
+        else
+            backend = Mantle.defaultbackend()
+            scene = Hikari.Scene(; backend)
+            push!(scene, normal_mesh(Tesselation(Sphere(Point3f(0), 0.5f0), 16)),
+                  Hikari.Gold(roughness = 0.1f0))
+            push!(scene, Hikari.PointLight(Point3f(0f0, 2f0, -2f0), Hikari.RGBSpectrum(8f0)))
+            Hikari.sync!(scene)
+            film = Hikari.Film(Point2f(16, 16))
+            camera = Hikari.PerspectiveCamera(Point3f(0f0, 0f0, -3f0), Point3f(0f0), film; fov = 40f0)
+            film = Hikari.Film(backend, film)
+            Hikari.clear!(film)
 
-        # Every compile job of the render, as GPUCompiler's reflection sees them.
-        # Mantle compiles a graph's kernels on parallel tasks, so the hook takes a lock.
-        jobs = Any[]
-        jobslock = ReentrantLock()
-        hook(job) = @lock jobslock push!(jobs, job)
-        Base.ScopedValues.with(Lava.GPUCompiler.compile_hook => hook) do
-            Hikari.VolPath(samples = 1, max_depth = 2)(scene, film, camera)
-            KA.synchronize(backend)
-        end
-        isshade(job) = job isa Lava.LavaCompilerJob &&
-            job.source.specTypes.parameters[1] === typeof(Hikari.gpu_vp_shade_kernel!)
-        job = only(unique(filter(isshade, jobs)))
-        # Native presets now enter the same material graph. The queue's BSDF
-        # adapter must still carry the measured-spectrum conductor schema.
-        queue_type = job.source.specTypes.parameters[3]
-        @test queue_type <: Hikari.ClosureQueue
-        nodes = queue_type.parameters[1]
-        @test only(nodes.parameters) <: Hikari.PbrtBSDF{Hikari.Conductor}
-        @test (:spectrum, 56, 0) in only(nodes.parameters).parameters[2]
+            # Every compile job of the render, as GPUCompiler's reflection sees them.
+            # Mantle compiles a graph's kernels on parallel tasks, so the hook takes a lock.
+            jobs = Any[]
+            jobslock = ReentrantLock()
+            hook(job) = @lock jobslock push!(jobs, job)
+            Base.ScopedValues.with(Lava.GPUCompiler.compile_hook => hook) do
+                Hikari.VolPath(samples = 1, max_depth = 2)(scene, film, camera)
+                KA.synchronize(backend)
+            end
+            isshade(job) = job isa Lava.LavaCompilerJob &&
+                job.source.specTypes.parameters[1] === typeof(Hikari.gpu_vp_shade_kernel!)
+            job = only(unique(filter(isshade, jobs)))
+            # Native presets now enter the same material graph. The queue's BSDF
+            # adapter must still carry the measured-spectrum conductor schema.
+            queue_type = job.source.specTypes.parameters[3]
+            @test queue_type <: Hikari.ClosureQueue
+            nodes = queue_type.parameters[1]
+            @test only(nodes.parameters) <: Hikari.PbrtBSDF{Hikari.Conductor}
+            @test (:spectrum, 56, 0) in only(nodes.parameters).parameters[2]
 
-        bytes = Lava.compile_or_lookup(job).spirv_bytes
-        @test !isempty(bytes)
-        @testset "vendor safety" begin
-            check_vendor_safety(Lava.disassemble_spirv(bytes))
-        end
-        @testset "spirv-opt roundtrip" begin
-            opt = spirv_opt_roundtrip(bytes)
-            @test !isempty(opt)
+            bytes = Lava.compile_or_lookup(job).spirv_bytes
+            @test !isempty(bytes)
+            @testset "vendor safety" begin
+                check_vendor_safety(Lava.disassemble_spirv(bytes))
+            end
+            @testset "spirv-opt roundtrip" begin
+                opt = spirv_opt_roundtrip(bytes)
+                @test !isempty(opt)
+            end
         end
     end
 end

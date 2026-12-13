@@ -258,9 +258,12 @@ function Base.push!(scene::Scene, m::LevelSetSurface, mi::UInt32; transform = Ma
         Build the scene with `hw_accel = true` on a device with ray queries.""")
     t = m.tree
     keep, org = crossedleaves(t, m.iso)
+    pad = eps(Float32) * t.voxel
     aabbs = map(keep) do l
         lo = t.lo + Vec3f(org[l]) * t.voxel
-        Mantle.AABB(Point3f(lo), Point3f(lo .+ 8f0 * t.voxel))
+        hi = lo + Vec3f(8f0 * t.voxel)
+        # A ray parallel to a shared face must reach the exact leaf slab test.
+        Mantle.AABB(Point3f(prevfloat.(lo .- pad)), Point3f(nextfloat.(hi .+ pad)))
     end
     blas = Mantle.build_accel!(Mantle.batchqueue(Mantle.Device(accel.backend))) do c
         Mantle.build_blas_aabb(c, aabbs)
