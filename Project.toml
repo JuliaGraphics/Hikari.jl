@@ -63,6 +63,7 @@ HikariGRMHDSnapshotsExt = "GRMHDSnapshots"
 
 [sources]
 Mantle = {url = "https://github.com/SimonDanisch/Mantle.jl", rev = "main", subdir = "Mantle"}
+Raycore = {url = "https://github.com/JuliaGeometry/Raycore.jl", rev = "master"}
 
 [extras]
 Lava = "3a680b1f-cb25-4bee-9cf7-bc880b76dc8c"
