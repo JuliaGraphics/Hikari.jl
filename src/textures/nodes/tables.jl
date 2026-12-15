@@ -30,7 +30,8 @@ const THIN_FILM_CMF = 21024
 const LENGTH = 24096
 end
 
-const LOOKUP_TABLE_PATH = joinpath(@__DIR__, "..", "..", "materials", "data", "cycles_tables.f32")
+const LOOKUP_TABLE_PATH = normpath(joinpath(@__DIR__, "..", "..", "materials", "data", "cycles_tables.f32"))
+Base.include_dependency(LOOKUP_TABLE_PATH)
 
 function lookup_table_values()
     raw = reinterpret(Float32, read(LOOKUP_TABLE_PATH))
