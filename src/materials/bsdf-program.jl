@@ -98,10 +98,13 @@ function surface_program_class(::Type{M}, api) where {M <: Tuple}
     # A one-lobe graph needs no dynamic slot selection. Keeping four records
     # here cost ~20% on simple materials; the same interpreter with one record
     # costs ~3.5%. Compositions retain the shared minimum-four class.
-    # Larger programs use a local array of at least sixteen records. On NVIDIA
-    # (RTX 3070, RTX 4000 Ada) smaller arrays render 3-8x slower with identical
-    # pixels, and cost rises from 8 to 12 records before dropping at 16.
-    n = slots <= 1 ? slots : slots <= 4 ? 4 : nextpow(2, max(16, slots))
+    # Larger programs use a local array of at least 32 records. NVIDIA's compiler
+    # (RTX 3070, RTX 4000 Ada) emits code per element for a shorter one: renders
+    # 3-8x slower with identical pixels, and the binary grows with the length. The
+    # closure kernel of RayDemo's materials scene, by the words of its array
+    # (27 a record): 216 gave 5.2 MB, 432 13.8 MB (190 s to compile), 513 18.3 MB,
+    # and 640, 864 and 4320 all 0.9 MB in 9 s.
+    n = slots <= 1 ? slots : slots <= 4 ? 4 : nextpow(2, max(32, slots))
     one = length(M.parameters) == 1 && is_principled(M.parameters[1]) && !surface_has_walk(Val(mask))
     return SurfaceProgramNodes{n, true, one ? mask | SURFACE_ONE_PRINCIPLED : mask, emits(M)}
 end

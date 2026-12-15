@@ -15,7 +15,7 @@ function precompile_shader_signatures(device::Type{<:Mantle.Device}; hw_accel::B
     shadow_fields = NamedTuple{fieldnames(VPShadowRayWorkItem),Tuple{map(A,fieldtypes(VPShadowRayWorkItem))...}}
     shadow_queue = WorkQueue{VPShadowRayWorkItem,StructArray{VPShadowRayWorkItem,1,shadow_fields,Int},A(Int32)}
     inputs = ShaderInputs{A(Float32),A(Int32)}
-    nodes = SurfaceProgramNodes{16,true,SURFACE_PRINCIPLED_MASK | SURFACE_ONE_PRINCIPLED,false}
+    nodes = SurfaceProgramNodes{32,true,SURFACE_PRINCIPLED_MASK | SURFACE_ONE_PRINCIPLED,false}
     queue = ClosureQueue{nodes,A(Int32),inputs}
     queues = Core.Compiler.return_type(shade_queues, Tuple{queue})
     triangle = Raycore.Triangle{TriangleMeta}

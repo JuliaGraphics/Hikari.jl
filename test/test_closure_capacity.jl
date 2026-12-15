@@ -50,7 +50,7 @@ end
               compiled.instructions[first_bsdf].outwide
     end
     @test map(typeof, capacity_queues(Hikari.Glass())) === map(typeof, capacity_queues(Hikari.Principled()))
-    @test map(q -> typeof(q).parameters[1].parameters[1], capacity_queues(Hikari.Glass())) == (1, 2, 5, 16)
+    @test map(q -> typeof(q).parameters[1].parameters[1], capacity_queues(Hikari.Glass())) == (1, 2, 5, 32)
     for m in (Hikari.Diffuse(), Hikari.Principled(subsurface_weight = 0.5))
         @test length(capacity_queues(m)) == 1
     end
@@ -172,20 +172,21 @@ end
     end
 end
 
-# Local arrays below sixteen records render 3-8x slower on NVIDIA (first seen on an
-# RTX 3070) with identical pixels, so the pattern is pinned for every driver.
-@testset "array storage starts at sixteen records" begin
+# NVIDIA's compiler emits code per element for a shorter local array (first seen on an
+# RTX 3070): renders 3-8x slower with identical pixels and binaries of many megabytes,
+# so the pattern is pinned for every driver.
+@testset "array storage starts at 32 records" begin
     records(m) = Hikari.bsdf_kernel_nodes(Hikari.bsdf_nodes(typeof(Hikari.surface_material(m))), Mantle.VulkanAPI()).parameters[1]
     principled = Hikari.Principled()
     layered = Hikari.Principled(metallic = 0.35, coat_weight = 0.4, sheen_weight = 0.25)
     @test records(Hikari.Diffuse()) == 1
     @test records(Hikari.Add(Hikari.Diffuse(), Hikari.Diffuse())) == 4
-    @test records(principled) == 16
-    @test records(Hikari.Glass()) == 16
-    @test records(Hikari.Glass(thin_wall = true)) == 16
-    @test records(Hikari.Principled(subsurface_weight = 0.5)) == 16
-    @test records(Hikari.Mix(principled, Hikari.Diffuse(); factor = 0.5)) == 16
-    @test records(Hikari.Mix(principled, layered; factor = 0.5)) == 16
+    @test records(principled) == 32
+    @test records(Hikari.Glass()) == 32
+    @test records(Hikari.Glass(thin_wall = true)) == 32
+    @test records(Hikari.Principled(subsurface_weight = 0.5)) == 32
+    @test records(Hikari.Mix(principled, Hikari.Diffuse(); factor = 0.5)) == 32
+    @test records(Hikari.Mix(principled, layered; factor = 0.5)) == 32
     @test records(Hikari.Mix(Hikari.Mix(principled, layered; factor = 0.5), principled; factor = 0.5)) == 32
     # Only one Principled node has bounded kernels; everything else dispatches once.
     for m in (Hikari.Mix(principled, Hikari.Diffuse(); factor = 0.5), Hikari.Mix(principled, layered; factor = 0.5),
