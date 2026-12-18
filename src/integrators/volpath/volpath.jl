@@ -274,6 +274,21 @@ function Hikari.clear!(vp::VolPath)
     end
 end
 
+"""
+    clear!(g::Mantle.Graph, vp::VolPath)
+
+Declare into graph `g` what restarts `vp`'s progressive rendering: the accumulators and the
+device's sample count go back to zero. `vp` must have rendered once, which builds its state.
+"""
+function Hikari.clear!(g::Mantle.Graph, vp::VolPath)
+    state = vp.state::VolPathState
+    for acc in (state.pixel_rgb, state.pixel_weight_sum)
+        Mantle.dispatch!(g, vp_clear_kernel!, (acc, zero(eltype(acc))), length(acc); name = "clear accumulators")
+    end
+    Mantle.dispatch!(g, vp_clear_kernel!, (vp.perrun.sample_idx, Int32(0)), 1; group = 1, name = "clear sample count")
+    return g
+end
+
 # ============================================================================
 # Camera Ray Generation
 # ============================================================================
@@ -568,6 +583,20 @@ function finalize_film!(vp::VolPath, film::Film)
     return nothing
 end
 
+function sample_passes!(g, vp::VolPath)
+    state = vp.state::VolPathState
+    plans = state.plans::VPPlans
+    return sample_passes!(g, state, plans.refs, plans.rounds; plans.has_media, plans.has_lights)
+end
+
+"""
+    finalize_film!(g::Mantle.Graph, vp::VolPath, film)
+
+Declare the divide of [`finalize_film!`](@ref) into graph `g`.
+"""
+finalize_film!(g::Mantle.Graph, vp::VolPath, film::Film) =
+    finalize_passes!(g, vp.state::VolPathState, film.framebuffer)
+
 # The barrier `runsample!` is, for the finalize plan: `VolPathState.plans` is
 # `Any`, so the framebuffer check and the `run!` would otherwise be dynamic
 # reads at this level. Inside, the plan is concrete.
@@ -612,6 +641,52 @@ function render!(
     # per-sample updates.
     finalize_framebuffer::Bool = true,
 )
+    prepare!(vp, scene, film, camera; samples)
+    state = vp.state::VolPathState
+    plans = state.plans
+    initial_medium = vp.initial_medium_key::SetKey
+    lanes = wave_lanes(state)
+
+    # The film's count of samples taken is the caller's; the device keeps its
+    # own, incremented by the sample plan's first pass (see `resetsamples!`).
+    # Zero here is the one thing the host has to say about it: a film that was
+    # cleared starts the device's count over.
+    film.iteration_index[] == 0 && resetsamples!(vp.perrun)
+
+    # A sample's whole host input to the recorded plans: the per-run values
+    # that CHANGED, stored through their refs — nothing at all for a still
+    # scene. Through `vp.perrun`, typed as a union over the camera type, so
+    # the compare is static and boxes nothing; `plans` is `Any`.
+    storechanged!(vp.perrun, camera, initial_medium, vp.filter_params)
+    # A wave is one plan: setup, the bounce loop, accumulate. The loop's exit
+    # test runs on the device — `Mantle.repeat!` gated on the ray queue's live
+    # count — so there is no chunking, no host read of that count, and nothing
+    # to wait for between rounds.
+    for _ in 1:(samples ÷ lanes)
+        film.iteration_index[] += Int32(lanes)
+        runsample!(plans)
+    end
+
+    # Update film: divide weighted sum by weight sum (pbrt-v4 style).
+    # The kwarg lets batched callers (RayMakie's colorbuffer loop) skip the
+    # intermediate framebuffer writes between samples and only finalize once
+    # at the end — saves a 1.4 Mpx dispatch per sample on killeroo.
+    if finalize_framebuffer
+        finalize_film!(vp, film)
+    end
+
+    return nothing
+end
+
+"""
+    prepare!(vp::VolPath, scene, film, camera; samples = 1) -> vp
+
+What [`render!`](@ref) does before it traces: adapt the scene and build the render state
+and the plans for this film and camera, when they changed. Nothing is traced, so the
+device memory holds only what the state starts from; a caller that declares the sample
+into its own graph ([`sample_passes!`](@ref)) needs nothing else.
+"""
+function prepare!(vp::VolPath, scene::AbstractScene, film::Film, camera::Camera; samples::Integer = 1)
     img = film.framebuffer
     height, width = size(img)
     backend = KA.get_backend(img)
@@ -670,38 +745,8 @@ function render!(
     if plans === nothing || plans.framebuffer !== img || !holdscamera(vp.perrun, camera) ||
        wave_lanes(vp.state) != lanes
         rebuild_render_state!(vp, scene, film, camera, backend, initial_medium, lanes, path_limit)
-        plans = (vp.state::VolPathState).plans
     end
-
-    # The film's count of samples taken is the caller's; the device keeps its
-    # own, incremented by the sample plan's first pass (see `resetsamples!`).
-    # Zero here is the one thing the host has to say about it: a film that was
-    # cleared starts the device's count over.
-    film.iteration_index[] == 0 && resetsamples!(vp.perrun)
-
-    # A sample's whole host input to the recorded plans: the per-run values
-    # that CHANGED, stored through their refs — nothing at all for a still
-    # scene. Through `vp.perrun`, typed as a union over the camera type, so
-    # the compare is static and boxes nothing; `plans` is `Any`.
-    storechanged!(vp.perrun, camera, initial_medium, vp.filter_params)
-    # A wave is one plan: setup, the bounce loop, accumulate. The loop's exit
-    # test runs on the device — `Mantle.repeat!` gated on the ray queue's live
-    # count — so there is no chunking, no host read of that count, and nothing
-    # to wait for between rounds.
-    for _ in 1:(samples ÷ lanes)
-        film.iteration_index[] += Int32(lanes)
-        runsample!(plans)
-    end
-
-    # Update film: divide weighted sum by weight sum (pbrt-v4 style).
-    # The kwarg lets batched callers (RayMakie's colorbuffer loop) skip the
-    # intermediate framebuffer writes between samples and only finalize once
-    # at the end — saves a 1.4 Mpx dispatch per sample on killeroo.
-    if finalize_framebuffer
-        finalize_film!(vp, film)
-    end
-
-    return nothing
+    return vp
 end
 
 """The most paths a wave holds: what its queues and buffers are sized for."""

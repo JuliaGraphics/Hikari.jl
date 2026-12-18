@@ -515,10 +515,19 @@ the test on the device there is nothing left to amortise.
 it between samples: a per-call decision, which is the one thing a single
 recording cannot express.
 """
-function sample_graph(dev, state::VolPathState, @nospecialize(refs), d::Int;
-                      has_media::Bool, has_lights::Bool)
+sample_graph(dev, state::VolPathState, @nospecialize(refs), d::Int; has_media::Bool, has_lights::Bool) =
+    sample_passes!(Mantle.Graph(dev), state, refs, d; has_media, has_lights)
+
+"""
+    sample_passes!(g, state, refs, d; has_media, has_lights) -> g
+    sample_passes!(g, vp::VolPath) -> g
+
+Declare one sample (see [`sample_graph`](@ref)) into graph `g`, so a larger graph can run it
+between its own passes. The second form uses what `vp`'s last `render!` built its plans with.
+"""
+function sample_passes!(g, state::VolPathState, @nospecialize(refs), d::Int;
+                        has_media::Bool, has_lights::Bool)
     a = state.ray_queue_a
-    g = Mantle.Graph(dev)
     # The sample counter lives on the device: one thread, one increment, ordered
     # by its declared read and write ahead of every pass that reads the index.
     # The per-run values a sample CAN change — the camera, the initial medium,
@@ -588,11 +597,16 @@ no verb announces its swap.
 # heap — every sample, once per `render!` and again in `finalize_film!`. A
 # reference crosses the same boundary for free, and identity (`===`) is what
 # the invalidation tests pin.
-mutable struct VPPlans{P,S,F}
+mutable struct VPPlans{P,R,S,F}
     framebuffer::Any
     # The per-run refs and what they were last stored with (see `PerRun`). The
     # plans own it: `free!` frees the refs with the plans.
     perrun::P
+    # What the sample was declared with, for `sample_passes!(g, vp)`.
+    refs::R
+    rounds::Int
+    has_media::Bool
+    has_lights::Bool
     sample::S
     finalize::F
 end
@@ -742,6 +756,7 @@ function build_plans(backend, state::VolPathState, framebuffer, @nospecialize(re
                      has_media::Bool, has_lights::Bool,
                      emitters_reachable::Bool, crossings::Bool)
     dev = mantle_device(backend)
+    rounds = sample_rounds(max_depth, emitters_reachable, crossings)
     if has_media && max_depth>=128 && max_depth%64==0
         head=Mantle.Graph(dev)
         Mantle.dispatch!(head,vp_next_sample_kernel!,(refs.sample_idx,state.sobol_rng.lanes),1;
@@ -759,14 +774,13 @@ function build_plans(backend, state::VolPathState, framebuffer, @nospecialize(re
         accumulate_passes!(tail,state,refs)
         sample=ChunkedSamplePlan(Mantle.record!(Mantle.Plan(head)),
             Mantle.record!(Mantle.Plan(body)),Mantle.record!(Mantle.Plan(tail)),
-            state.ray_queue_a.size,zeros(Int32,1),cld(sample_rounds(max_depth,emitters_reachable,crossings),64))
+            state.ray_queue_a.size,zeros(Int32,1),cld(rounds,64))
     else
-        g = sample_graph(dev, state, refs, sample_rounds(max_depth, emitters_reachable, crossings);
-                         has_media, has_lights)
+        g = sample_graph(dev, state, refs, rounds; has_media, has_lights)
         sample=Mantle.record!(Mantle.Plan(g))
     end
     # Recorded here, once: `run!` submits the recording and never records.
-    return VPPlans(framebuffer, perrun, sample,
+    return VPPlans(framebuffer, perrun, refs, rounds, has_media, has_lights, sample,
                    Mantle.record!(Mantle.Plan(finalize_graph(dev, state, framebuffer))))
 end
 

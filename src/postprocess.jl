@@ -235,14 +235,33 @@ parameters without re-rendering.
 - `wait`: Wait for completion before returning. Pass `false` to feed the result
   into subsequent device work or an ordered readback.
 """
-function postprocess!(film::Film;
+function postprocess!(film::Film; wait::Bool = true, options...)
+    src = film.framebuffer
+    backend = KernelAbstractions.get_backend(src)
+    postprocess_kernel!(backend)(postprocess_arguments(film; options...)...; ndrange = length(src))
+    wait && Mantle.waitidle(mantle_device(backend))
+    return film.postprocess
+end
+
+"""
+    postprocess!(g::Mantle.Graph, film; options...) -> film.postprocess
+
+Declare the display mapping of [`postprocess!`](@ref) into graph `g`, with the same options
+except `wait`.
+"""
+function postprocess!(g::Mantle.Graph, film::Film; options...)
+    Mantle.dispatch!(g, postprocess_kernel!, postprocess_arguments(film; options...),
+                     length(film.framebuffer); name = "postprocess")
+    return film.postprocess
+end
+
+function postprocess_arguments(film::Film;
     exposure::Real = 1.0,
     tonemap::Union{Symbol, Nothing} = :aces,
     gamma::Union{Real, Nothing} = 2.2,
     white_point::Real = 4.0,
     background::Union{RGB{Float32}, RGBA{Float32}, Nothing} = nothing,
     sky::Bool = false,
-    wait::Bool = true,
 )
     src = film.framebuffer
     dst = film.postprocess
@@ -260,13 +279,6 @@ function postprocess!(film::Film;
     bg_b = mask_escaped ? background.b : 0f0
     bg_a = mask_escaped ? Float32(alpha(background)) : 1f0   # alpha(::RGB) == 1
 
-    backend = KernelAbstractions.get_backend(src)
-    kernel! = postprocess_kernel!(backend)
-    kernel!(dst, src, film.depth, exp_f32, tonemap_mode, inv_gamma, apply_gamma, wp_f32,
-            mask_escaped, sky, bg_r, bg_g, bg_b, bg_a,
-            Int32(size(src, 1)), Int32(size(src, 2));
-            ndrange=length(src))
-    wait && Mantle.waitidle(mantle_device(backend))
-
-    return film.postprocess
+    return (dst, src, film.depth, exp_f32, tonemap_mode, inv_gamma, apply_gamma, wp_f32,
+            mask_escaped, sky, bg_r, bg_g, bg_b, bg_a, Int32(size(src, 1)), Int32(size(src, 2)))
 end

@@ -264,6 +264,34 @@ function launch_single_ray_guides!(film::Film, scene, camera; has_infinite_light
 end
 
 """
+    launch_single_ray_guides!(g::Mantle.Graph, film, scene, camera; has_infinite_lights)
+
+Declare the guides of [`launch_single_ray_guides!`](@ref) into graph `g`. `camera` may be a
+`Mantle.GPURef` of one, which an earlier pass of the run can move.
+"""
+function launch_single_ray_guides!(g::Mantle.Graph, film::Film, scene, camera; has_infinite_lights::Bool)
+    backend = KA.get_backend(film.albedo)
+    accel = Adapt.adapt(backend, scene.accel)
+    materials = Adapt.adapt(backend, scene.materials)
+    interfaces = Adapt.adapt(backend, scene.media_interfaces)
+    miss_depth = has_infinite_lights ? MISS_DEPTH : Inf32
+    if isempty(materials.data)
+        Mantle.dispatch!(g, aux_buffer_kernel!,
+                         (film.albedo, film.normal, film.depth, accel, camera, film.filter_params,
+                          film.filter_sampler, miss_depth, Int32(1), materials, interfaces),
+                         length(film.albedo); name = "guides")
+        return g
+    end
+    for slot in eachindex(materials.data)
+        Mantle.dispatch!(g, single_ray_guide_kernel!,
+                         (film.albedo, film.normal, film.depth, accel, camera, film.filter_params,
+                          film.filter_sampler, miss_depth, materials, interfaces, Val(slot)),
+                         length(film.albedo); name = "guides $slot")
+    end
+    return g
+end
+
+"""
 The raster position of the centre of film pixel (`row`, `col`), as `vp_generate_camera_rays_kernel!`
 places it: film rows run downward, camera raster y runs upward. Guides off by even one pixel
 from the radiance leave the denoiser a halo on one side of every edge.

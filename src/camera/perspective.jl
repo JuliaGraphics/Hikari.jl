@@ -41,6 +41,12 @@ struct ProjectiveCamera <: Camera
             (inv_bounds * offset * camera_to_screen).m,
         )
     end
+    ProjectiveCamera(core::CameraCore, camera_to_screen::Transformation, raster_to_camera::Transformation,
+                     screen_to_raster::Transformation, raster_to_screen::Transformation,
+                     lens_radius::Float32, focal_distance::Float32, aperture_blades::Int32,
+                     aperture_rotation::Float32, camera_to_window::Mat4f) =
+        new(core, camera_to_screen, raster_to_camera, screen_to_raster, raster_to_screen,
+            lens_radius, focal_distance, aperture_blades, aperture_rotation, camera_to_window)
 end
 
 struct PerspectiveCamera <: Camera
@@ -90,6 +96,8 @@ struct PerspectiveCamera <: Camera
 
         new(pc, dx_camera, dy_camera, A)
     end
+    PerspectiveCamera(core::ProjectiveCamera, dx_camera::Vec3f, dy_camera::Vec3f, A::Float32) =
+        new(core, dx_camera, dy_camera, A)
 end
 
 

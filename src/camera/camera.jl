@@ -69,6 +69,27 @@ include("matrix.jl")
 get_camera_to_world(camera::PerspectiveCamera) = camera.core.core.camera_to_world
 get_camera_to_world(camera::MatrixCamera) = camera.core.camera_to_world
 
+"""
+    posed(camera, camera_to_world::Transformation)
+
+`camera` moved to `camera_to_world`, with the same lens, film and projection. A kernel can
+call it, so a graph can move its camera on the device. For an `eye` looking at `target`,
+`camera_to_world` is `inv(look_at(eye, target, up))`.
+"""
+function posed(c::PerspectiveCamera, camera_to_world::Transformation)
+    p = c.core
+    core = CameraCore(camera_to_world, p.core.shutter_open, p.core.shutter_close)
+    projective = ProjectiveCamera(core, p.camera_to_screen, p.raster_to_camera, p.screen_to_raster,
+                                  p.raster_to_screen, p.lens_radius, p.focal_distance,
+                                  p.aperture_blades, p.aperture_rotation, p.camera_to_window)
+    return PerspectiveCamera(projective, c.dx_camera, c.dy_camera, c.A)
+end
+
+# A camera in device storage, as a graph passes a `Mantle.GPURef` of one: read when the ray
+# is generated, so an earlier pass of the same run can move it.
+@propagate_inbounds generate_ray(camera::AbstractVector{<:Camera}, sample::CameraSample) =
+    generate_ray(camera[Int32(1)], sample)
+
 camera_to_window(camera::PerspectiveCamera) = camera.core.camera_to_window
 camera_to_window(camera::MatrixCamera) = camera.camera_to_window
 
