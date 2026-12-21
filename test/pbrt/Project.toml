@@ -10,7 +10,7 @@ Raycore = "afc56b53-c9a9-482a-a956-d1d800e05559"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [compat]
-Lava = "0.1.1"
+Lava = "0.2"
 
 [sources]
 Hikari = {path = "../.."}
