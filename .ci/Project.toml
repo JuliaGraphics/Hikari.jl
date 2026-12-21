@@ -12,6 +12,7 @@ Mantle = "8f4c1f2e-6a3d-4b71-9c05-2e7d8a1b6f34"
 Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
 Raycore = "afc56b53-c9a9-482a-a956-d1d800e05559"
 Shaders = "db21850c-3912-49b5-b1da-d25e1b8ca438"
+SPIRV_LLVM_Backend_jll = "4376b9bf-cff8-51b6-bb48-39421dff0d0c"
 
 # These packages are not all registered yet. Keep the test environment explicit:
 # Pkg does not follow a dependency's [sources].
@@ -29,6 +30,8 @@ CompilerCaching = "0.5.3"
 Lava = "0.2"
 # the first release that backs device memory with memfd, not $XDG_RUNTIME_DIR files
 Lavapipe_jll = "26.2.4"
+# Lava's test utilities, which test_spirv_real_kernels.jl includes, load it.
+SPIRV_LLVM_Backend_jll = "23"
 julia = "1.12"
 Vulkan = "0.7"
 VulkanCore = "2"
