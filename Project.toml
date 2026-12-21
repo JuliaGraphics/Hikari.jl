@@ -48,7 +48,9 @@ LinearAlgebra = "1"
 Mantle = "0.1"
 ProgressMeter = "1"
 Raycore = "0.3.1"
-# Lava's test utilities, which test_spirv_real_kernels.jl includes, load it.
+# Lava's test utilities, which test_spirv_real_kernels.jl includes, load these three.
+GPUCompiler = "2.22"
+LLVM = "10.4"
 SPIRV_LLVM_Backend_jll = "23"
 Random = "1"
 Serialization = "1"
@@ -71,6 +73,8 @@ Raycore = {url = "https://github.com/JuliaGeometry/Raycore.jl", rev = "master"}
 Lava = "3a680b1f-cb25-4bee-9cf7-bc880b76dc8c"
 Lavapipe_jll = "89601188-ea2b-501d-a121-fa144db6cabf"
 SPIRV_LLVM_Backend_jll = "4376b9bf-cff8-51b6-bb48-39421dff0d0c"
+GPUCompiler = "61eb1bfa-7361-4325-ad38-22787b887f55"
+LLVM = "929cbde3-209d-540e-8aea-75f648917ca0"
 Colors = "5ae59095-9a9b-59fe-a467-6f913c188581"
 ImageFiltering = "6a3955dd-da59-5b1f-98d4-e7296123deb5"
 JET = "c3a54625-cd67-489e-a8e7-0a5a0ff4e31b"
@@ -78,4 +82,4 @@ Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Lava", "Lavapipe_jll", "SPIRV_LLVM_Backend_jll", "Test", "JET", "Statistics", "Colors", "ImageFiltering"]
+test = ["Lava", "Lavapipe_jll", "SPIRV_LLVM_Backend_jll", "GPUCompiler", "LLVM", "Test", "JET", "Statistics", "Colors", "ImageFiltering"]
