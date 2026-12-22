@@ -49,10 +49,7 @@ function fill_aux_buffers!(film::Film, scene::Scene{<:AdaptedAccel}, camera;
     accel = Adapt.adapt(backend, hwtlas)  # CPU-form AdaptedAccel; LavaAdaptor
                                            # will strip hwtlas at kernel-arg time
     guides || return fill_depth_buffer!(film, backend, accel, camera, miss_depth)
-    aux_buffer_kernel!(backend)(
-        film.albedo, film.normal, film.depth,
-        accel, camera, film.filter_params, film.filter_sampler, miss_depth, Int32(grid),
-        scene.materials, scene.media_interfaces; ndrange = length(film.albedo))
+    launch_guide_rays!(film, backend, accel, camera, miss_depth, Int32(grid), scene.materials, scene.media_interfaces)
     Mantle.waitidle(mantle_device(backend))
     return film
 end

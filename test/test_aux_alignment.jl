@@ -148,3 +148,34 @@ end
     end
 end
 
+
+# All of an offscreen frame's guide rays in one submission ran for seconds at 1920x1080, and
+# drivers that end long work took the device with it.
+@testset "Guides traced in pieces are the guides traced at once" begin
+    backend = Mantle.defaultbackend()
+    for hw_accel in (Mantle.supports_hwtlas(backend) ? (false, true) : (false,))
+        scene = Hikari.Scene(; backend, hw_accel)
+        push!(scene, normal_mesh(GeometryBasics.Tessellation(Sphere(Point3f(0.2, 0.1, 0), 0.6f0), 24)),
+              Hikari.Diffuse(color = (0.7, 0.5, 0.3)))
+        Hikari.sync!(scene)
+        film = Hikari.Film(Point2f(37, 23); filter = Hikari.GaussianFilter())
+        camera = Hikari.PerspectiveCamera(Point3f(0, 0, 3), Point3f(0), film; fov = 45f0)
+        film = Hikari.Film(backend, film)
+        adapted = Adapt.adapt(backend, scene)
+        function guides(rays)
+            for buffer in (film.albedo, film.normal, film.depth)
+                fill!(buffer, zero(eltype(buffer)))
+            end
+            Hikari.launch_guide_rays!(film, backend, Adapt.adapt(backend, scene.accel), camera, Inf32, Int32(9),
+                                      adapted.materials, adapted.media_interfaces; rays)
+            Mantle.waitidle(Hikari.mantle_device(backend))
+            return Array(film.albedo), Array(film.normal), Array(film.depth)
+        end
+        whole = guides(typemax(Int))
+        @test any(isfinite, whole[3]) && any(!iszero, whole[1])
+        # 100 pixels a piece, which does not divide the film's 851; then a pixel at a time at the least.
+        @test guides(8100) == whole
+        @test guides(1) == whole
+        Hikari.free!(film)
+    end
+end

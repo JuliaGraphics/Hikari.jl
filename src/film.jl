@@ -235,12 +235,27 @@ function launch_aux_buffers!(film::Film, scene, camera; has_infinite_lights::Boo
     backend = KA.get_backend(film.albedo)
     accel = Adapt.adapt(backend, scene.accel)
     miss_depth = has_infinite_lights ? MISS_DEPTH : Inf32
-    aux_buffer_kernel!(backend)(
-        film.albedo, film.normal, film.depth, accel, camera, film.filter_params,
-        film.filter_sampler, miss_depth, Int32(grid), Adapt.adapt(backend, scene.materials),
-        Adapt.adapt(backend, scene.media_interfaces);
-        ndrange = length(film.albedo)
-    )
+    return launch_guide_rays!(film, backend, accel, camera, miss_depth, Int32(grid),
+                              Adapt.adapt(backend, scene.materials), Adapt.adapt(backend, scene.media_interfaces))
+end
+
+"""
+    launch_guide_rays!(film, backend, accel, camera, miss_depth, grid, materials, interfaces; rays = 1 << 22)
+
+Trace the guides' `grid`² rays per pixel, at most `rays` of them in one submission. Drivers end
+work that runs for about two seconds, and the device is lost with it: the 81 rays a pixel of an
+offscreen frame are 168 million at 1920x1080, several seconds even on a fast GPU.
+"""
+function launch_guide_rays!(film::Film, backend, accel, camera, miss_depth::Float32, grid::Int32, materials, interfaces;
+                            rays::Integer = 1 << 22)
+    pixels = length(film.albedo)
+    piece = clamp(rays ÷ grid^2, 1, pixels)
+    kernel! = aux_buffer_kernel!(backend)
+    for skipped in 0:piece:(pixels - 1)
+        skipped > 0 && Mantle.waitidle(mantle_device(backend))
+        kernel!(film.albedo, film.normal, film.depth, accel, camera, film.filter_params, film.filter_sampler,
+                miss_depth, grid, materials, interfaces, Int32(skipped); ndrange = min(piece, pixels - skipped))
+    end
     return nothing
 end
 
@@ -278,7 +293,7 @@ function launch_single_ray_guides!(g::Mantle.Graph, film::Film, scene, camera; h
     if isempty(materials.data)
         Mantle.dispatch!(g, aux_buffer_kernel!,
                          (film.albedo, film.normal, film.depth, accel, camera, film.filter_params,
-                          film.filter_sampler, miss_depth, Int32(1), materials, interfaces),
+                          film.filter_sampler, miss_depth, Int32(1), materials, interfaces, Int32(0)),
                          length(film.albedo); name = "guides")
         return g
     end
@@ -321,8 +336,8 @@ end
     depth[idx] = value
 end
 
-@kernel inbounds=true function aux_buffer_kernel!(albedo, normal, depth, accel, camera, filter, filter_data, miss_depth::Float32, grid::Int32, materials, interfaces)
-    idx = @index(Global)
+@kernel inbounds=true function aux_buffer_kernel!(albedo, normal, depth, accel, camera, filter, filter_data, miss_depth::Float32, grid::Int32, materials, interfaces, skipped::Int32)
+    idx = @index(Global) + skipped
 
     h, _ = size(albedo)
     row = ((idx - 1) % h) + 1
