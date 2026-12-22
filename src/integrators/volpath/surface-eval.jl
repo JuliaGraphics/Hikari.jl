@@ -446,7 +446,8 @@ write/read of two `pixel_samples_direct_*` arrays per bounce — measured as
         r_u = work.r_u * bsdf_pdf
         # The sky all the infinite lights make, over the density of their mixture.
         r_l = work.r_u * (compute_env_light_pdf(lights, light_sample.wi) * light_pmf * jacobian)
-        origin, dir, t_max, medium, refract = work.ps, ω_in, 1f6, window_medium, true
+        origin = offset_surface_origin(work.ps, work.n, ω_in, work.clearance)
+        dir, t_max, medium, refract = ω_in, 1f6, window_medium, true
     else
         (light_sample.pdf > 0f0 && !is_black(light_sample.Li)) || return
         # Direct call into the concrete material — Julia inlines.
@@ -462,7 +463,7 @@ write/read of two `pixel_samples_direct_*` arrays per bounce — measured as
             # cross the surface once more before it leaves.
             dot(light_sample.wi, work.n) > 0f0 ? work.ps : Point3f(work.pi), work.n, work.ns, work.wo,
             work.beta, work.r_u, work.lambda,
-            light_sample, bsdf_f, bsdf_pdf,
+            light_sample, bsdf_f, bsdf_pdf, work.clearance,
         )
         result.valid || return
         Ld, r_u, r_l = result.Ld, result.r_u, result.r_l * light_pmf
@@ -567,7 +568,7 @@ carrier, applies Russian roulette, pushes the continuation ray."""
             else
                 work.current_medium
             end
-            ray_origin = offset_surface_origin(work.pi,work.n,sample.wi)
+            ray_origin = offset_surface_origin(work.pi, work.n, sample.wi, work.clearance)
             new_ray = Raycore.Ray(o=ray_origin, d=sample.wi, t_max=Inf32, time=0f0)
             new_lambda = if sample.secondary_terminated && !secondary_terminated(work.lambda)
                 record_wavelengths!(film_pdf, work.pixel_index, terminate_secondary_wavelengths(work.lambda))
@@ -645,7 +646,7 @@ values kernel and its closure kernel expand a hit by this one function, so both 
     primitive = Raycore.hit_primitive(accel, rec)
     bary = Raycore.hit_barycentric(accel, rec)
     mi = media_interfaces[resolve_mi_idx(rec.custom, primitive)]
-    geom = vp_compute_surface_geometry(primitive, bary, work.ray.o, work.ray.d, rec.t)
+    geom = vp_compute_surface_geometry(primitive, bary)
     return (; work, rec, primitive, bary, mi, geom, wo = -work.ray.d)
 end
 
@@ -708,7 +709,7 @@ end
     if !Raycore.is_valid(resolved)
         ray_d = -wo
         new_medium = null_crossing_medium(mi, work.medium_idx, ray_d, geom.n)
-        new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d), d=ray_d,
+        new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d, geom.clearance), d=ray_d,
                               t_max=Inf32, time=0f0)
         push!(next_ray_queue, VPRayWorkItem(
             new_ray, work.depth,
@@ -727,7 +728,7 @@ end
                                          samples_per_pixel, bary)
     hit_work = VPHitSurfaceWorkItem(
         work,
-        geom.pi, geom.ps, geom.n, geom.dpdu, geom.dpdv,
+        geom.pi, geom.ps, geom.clearance, geom.n, geom.dpdu, geom.dpdv,
         ns_b, dpdus_b, cross(ns_b, dpdus_b),
         geom.uv, resolved, mi,
         primitive.metadata.primitive_index, bary,
@@ -784,7 +785,7 @@ the lights are sampled there (`terminates_at_vertex`, pbrt-v4's `GetBxDF`).
 end
 
 @inline with_lambda(w::VPMaterialEvalWorkItem, lambda::Wavelengths) =
-    VPMaterialEvalWorkItem(w.pi, w.ps, w.n, w.dpdu, w.dpdv, w.time, w.ns, w.dpdus, w.dpdvs, w.uv, w.face_idx, w.bary,
+    VPMaterialEvalWorkItem(w.pi, w.ps, w.clearance, w.n, w.dpdu, w.dpdv, w.time, w.ns, w.dpdus, w.dpdvs, w.uv, w.face_idx, w.bary,
                            w.wo, w.material_idx, w.interface, lambda, w.pixel_index, w.beta, w.r_u, w.r_l, w.depth,
                            w.eta_scale, w.specular_bounce, w.any_non_specular_bounces, w.prev_intr_p, w.prev_intr_n,
                            w.current_medium)

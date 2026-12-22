@@ -33,10 +33,24 @@ end
         1f0, false, false, rays.medium_idx[path], CAMERA_RAYS)
 end
 
-"Offset to the outgoing side, including Float32 position error at large coordinates."
-@inline function offset_surface_origin(p::Point3f,n::Vec3f,d::Vec3f)
+"""
+    surface_clearance(p, n = Vec3f(0), span = Vec3f(0)) -> Float32
+
+How far from a surface point `p` a ray that leaves the surface must start, so that rounding does
+not let it hit the surface again. `n` is the face's normal and `span` the summed lengths of two
+edges of its triangle along each axis.
+
+Moving a ray into an instance's space rounds by the size of `p`, whatever way the surface faces.
+Placing `p` on its triangle rounds by its size, but along the normal only by what the edges extend
+along it. Tracing hardware also rounds by the triangle's whole size when it tests it, by half a
+Float32 step (measured on an RTX 4000 Ada).
+"""
+@inline surface_clearance(p::Point3f, n::Vec3f = Vec3f(0f0), span::Vec3f = Vec3f(0f0)) =
+    max(1f-4, eps(Float32) * (8f0 * maximum(abs.(p)) + 4f0 * dot(span, abs.(n)) + 0.5f0 * maximum(span)))
+
+"`p` moved by `distance` off the surface with normal `n`, to the side `d` goes."
+@inline function offset_surface_origin(p::Point3f,n::Vec3f,d::Vec3f,distance::Float32=surface_clearance(p))
     normal=dot(d,n)>0f0 ? n : -n
-    distance=max(1f-4,8f0*eps(Float32)*dot(abs.(p),abs.(normal)))
     q=p+normal*distance
     # Round outwards, so an offset never rounds back onto the boundary.
     Point3f(ntuple(3) do a
@@ -296,17 +310,32 @@ tessellation. Returns `p` where the triangle has no vertex normals, and where
 end
 
 """
-    vp_compute_surface_geometry(primitive, barycentric, ray) -> NamedTuple
+    vp_hit_point(primitive, barycentric, n) -> (point, clearance)
+
+The hit's point on its triangle, and how far off it a ray that leaves must start (see
+[`surface_clearance`](@ref)). From the barycentrics, as pbrt-v4 computes it: the point along the
+ray, `o + t * d`, misses the surface by the rounding of the distance the ray came, and a shadow ray
+that starts behind its surface is blocked by it.
+"""
+@propagate_inbounds function vp_hit_point(primitive, barycentric, n::Vec3f)
+    v0, v1, v2 = primitive.vertices[1], primitive.vertices[2], primitive.vertices[3]
+    p = Point3f(barycentric[1] * v0 + barycentric[2] * v1 + barycentric[3] * v2)
+    span = Vec3f(abs.(v1 - v0) + abs.(v2 - v0))
+    return p, surface_clearance(p, n, span)
+end
+
+"""
+    vp_compute_surface_geometry(primitive, barycentric) -> NamedTuple
 
 Compute all surface geometry needed for material evaluation.
-Returns (pi, n, dpdu, dpdv, ns, dpdus, dpdvs, uv).
+Returns (pi, ps, clearance, n, dpdu, dpdv, ns, dpdus, dpdvs, uv).
 """
-@propagate_inbounds function vp_compute_surface_geometry(primitive, barycentric, ray_o, ray_d, t_hit)
-    # Intersection point
-    pi = Point3f(ray_o + ray_d * t_hit)
-
+@propagate_inbounds function vp_compute_surface_geometry(primitive, barycentric)
     # Geometric normal
     n = vp_compute_geometric_normal(primitive)
+
+    # Intersection point
+    pi, clearance = vp_hit_point(primitive, barycentric, n)
 
     # UV coordinates
     uv = vp_compute_uv_barycentric(primitive, barycentric)
@@ -324,7 +353,7 @@ Returns (pi, n, dpdu, dpdv, ns, dpdus, dpdvs, uv).
     # Shading tangent vectors
     dpdus, dpdvs = vp_compute_shading_tangents(primitive, barycentric, ns, dpdu, dpdv)
 
-    return (pi=pi, ps=vp_shadow_point(primitive, barycentric, pi), n=n, dpdu=dpdu, dpdv=dpdv, ns=ns, dpdus=dpdus, dpdvs=dpdvs, uv=uv)
+    return (pi=pi, ps=vp_shadow_point(primitive, barycentric, pi), clearance=clearance, n=n, dpdu=dpdu, dpdv=dpdv, ns=ns, dpdus=dpdus, dpdvs=dpdvs, uv=uv)
 end
 
 # ============================================================================
@@ -426,7 +455,7 @@ end
         has_material = Raycore.is_valid(mat_idx)
         arealight_id = primitive.metadata.arealight_id
         if arealight_id > UInt32(0) || !has_material
-            geom = vp_compute_surface_geometry(primitive, bary, ray.o, ray.d, rec.t)
+            geom = vp_compute_surface_geometry(primitive, bary)
             wo = -ray.d
             accumulate_arealight_hit!(pixel_L, lights, rgb2spec_table,
                 bvh_nodes, light_to_bit_trail, num_infinite_lights, num_bvh_lights,
@@ -440,7 +469,7 @@ end
             if !has_material
                 ray_d = -wo
                 new_medium = null_crossing_medium(mi, work.medium_idx, ray_d, geom.n)
-                new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d), d=ray_d,
+                new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d, geom.clearance), d=ray_d,
                                       t_max=Inf32, time=0f0)
                 push!(next_ray_queue, VPRayWorkItem(
                     new_ray, work.depth,
@@ -595,9 +624,9 @@ last of them.
             end
             # Bent, the hits after this one lie on the old line: trace anew from here.
             if bent_here
-                hit_p = Point3f(ray_o + dir * rec.t)
-                ray_o = offset_surface_origin(hit_p, n, new_dir)
-                t_end = t_end - rec.t - 1f-4
+                hit_p, clearance = vp_hit_point(primitive, barycentric, n)
+                ray_o = offset_surface_origin(hit_p, n, new_dir, clearance)
+                t_end = t_end - rec.t - clearance
                 t_min = 0f0
                 dir = new_dir
                 bent = true
@@ -971,10 +1000,9 @@ which medium the camera is inside. Writes a SetKey to result[1].
                     found = true
                 else
                     # Not a medium boundary — skip past and continue
-                    pi = Point3f(ray.o + d * t_hit)
                     n = vp_compute_geometric_normal(primitive)
-                    offset = if dot(d, n) > 0f0; n else; -n end
-                    ray = Raycore.Ray(o=Point3f(pi + offset * 1f-4), d=d)
+                    pi, clearance = vp_hit_point(primitive, barycentric, n)
+                    ray = Raycore.Ray(o=offset_surface_origin(pi, n, d, clearance), d=d)
                 end
             end
         end

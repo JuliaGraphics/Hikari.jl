@@ -294,7 +294,7 @@ end
         arealight_id = primitive.metadata.arealight_id
         if arealight_id > UInt32(0) || !has_material
             bary = Raycore.hit_barycentric(accel, rec)
-            geom = vp_compute_surface_geometry(primitive, bary, work.ray.o, ray_d, work.t_max)
+            geom = vp_compute_surface_geometry(primitive, bary)
             wo = -ray_d
             accumulate_arealight_hit!(pixel_L, lights, rgb2spec_table,
                 bvh_nodes, light_to_bit_trail, num_infinite_lights, num_bvh_lights,
@@ -305,7 +305,7 @@ end
             # the same depth with the medium swapped, as in the trace.
             if !has_material
                 new_medium = null_crossing_medium(mi, work.medium_idx, ray_d, geom.n)
-                new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d), d=ray_d,
+                new_ray = Raycore.Ray(o=offset_surface_origin(geom.pi, geom.n, ray_d, geom.clearance), d=ray_d,
                                       t_max=Inf32, time=0f0)
                 push!(next_ray_queue, VPRayWorkItem(
                     new_ray, work.depth,

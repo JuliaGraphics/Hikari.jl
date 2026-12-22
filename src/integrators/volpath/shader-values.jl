@@ -134,7 +134,7 @@ end
     # The work item the closure kernel shades the hit with: a shader's frame is the geometric one.
     hit_work = VPHitSurfaceWorkItem(
         h.work,
-        h.geom.pi, h.geom.ps, h.geom.n, h.geom.dpdu, h.geom.dpdv,
+        h.geom.pi, h.geom.ps, h.geom.clearance, h.geom.n, h.geom.dpdu, h.geom.dpdv,
         h.geom.ns, h.geom.dpdus, cross(h.geom.ns, h.geom.dpdus),
         h.geom.uv, key, h.mi,
         h.primitive.metadata.primitive_index, h.bary,

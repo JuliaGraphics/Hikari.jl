@@ -296,14 +296,15 @@ end
 )
 
 """
-    compute_direct_lighting_spectral(p, ng, ns, wo, beta, r_u, lambda, light_sample, bsdf_f, bsdf_pdf)
+    compute_direct_lighting_spectral(p, ng, ns, wo, beta, r_u, lambda, light_sample, bsdf_f, bsdf_pdf, clearance)
 
 Compute direct lighting contribution from a light sample with MIS.
 Following pbrt-v4 surfscatter.cpp lines 288-316 + interaction.h:
   - cos_theta = AbsDot(wi, shading.n)  — uses SHADING normal (bumped)
   - OffsetRayOrigin uses GEOMETRIC normal  — to dodge the real triangle plane
 
-`ng` is the geometric (face) normal; `ns` is the (possibly bumped) shading normal.
+`ng` is the geometric (face) normal; `ns` is the (possibly bumped) shading normal; `clearance` is
+how far off the surface the shadow ray starts (see [`surface_clearance`](@ref)).
 """
 @propagate_inbounds function compute_direct_lighting_spectral(
     p::Point3f,
@@ -315,7 +316,8 @@ Following pbrt-v4 surfscatter.cpp lines 288-316 + interaction.h:
     lambda::Wavelengths,
     ls::LightSampleSpectral,
     bsdf_f::SpectralRadiance,
-    bsdf_pdf::Float32
+    bsdf_pdf::Float32,
+    clearance::Float32 = surface_clearance(p)
 )::DirectLightingResult
     if ls.pdf <= 0f0 || is_black(ls.Li)
         return DirectLightingResult()
@@ -328,18 +330,15 @@ Following pbrt-v4 surfscatter.cpp lines 288-316 + interaction.h:
     if is_black(Ld)
         return DirectLightingResult()
     end
-    offset = 1f-4 * ng
-    ray_origin = if dot(ls.wi, ng) > 0f0
-        Point3f((p + offset)...)
-    else
-        Point3f((p - offset)...)
-    end
+    ray_origin = offset_surface_origin(p, ng, ls.wi, clearance)
     # Aimed from where the ray leaves, as pbrt's `SpawnRayTo`: `ls.wi` is from the hit, and
     # the shadow point is off it, so along `ls.wi` the ray would end beside the light point,
     # past a light the hit faces at an angle, and the light itself would shadow it.
     to_light = Vec3f(ls.p_light - ray_origin)
     dist = sqrt(dot(to_light, to_light))
-    t_max = dist - 1f-3
+    # Short of the light, which would block it, by more than the ray's end rounds: with the
+    # distance, as pbrt's `ShadowEpsilon`.
+    t_max = dist - max(1f-3, 1f-4 * dist)
     new_bsdf_pdf = if ls.is_delta
         0f0
     else

@@ -58,7 +58,7 @@ end
         if Raycore.is_valid(mi.material) && alpha >= 0.5f0
             guide_slot_matches(slot, mi.material) ||
                 return (RGB{Float32}(0, 0, 0), Vec3f(0), first_depth, false)
-            geom = vp_compute_surface_geometry(prim, bary, ray.o, ray.d, t)
+            geom = vp_compute_surface_geometry(prim, bary)
             color, ns = guides_for_slot(slot, materials, mi.material, tfc, geom, prim, -ray.d)
             ns = dot(ns, ray.d) > 0.0f0 ? -ns : ns
             n2 = dot(ns, ns)

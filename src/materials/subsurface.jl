@@ -138,13 +138,13 @@ WalkParams(w::Weighted{<:SubsurfaceLobe}) =
 end
 
 @inline with_beta(w::VPMaterialEvalWorkItem, beta::SpectralRadiance) =
-    VPMaterialEvalWorkItem(w.pi, w.ps, w.n, w.dpdu, w.dpdv, w.time, w.ns, w.dpdus, w.dpdvs, w.uv, w.face_idx, w.bary,
+    VPMaterialEvalWorkItem(w.pi, w.ps, w.clearance, w.n, w.dpdu, w.dpdv, w.time, w.ns, w.dpdus, w.dpdvs, w.uv, w.face_idx, w.bary,
                            w.wo, w.material_idx, w.interface, w.lambda, w.pixel_index, beta, w.r_u, w.r_l, w.depth,
                            w.eta_scale, w.specular_bounce, w.any_non_specular_bounces, w.prev_intr_p, w.prev_intr_n,
                            w.current_medium)
 
 @inline _at_exit(w::VPMaterialEvalWorkItem, geom, face_idx::UInt32, bary, beta::SpectralRadiance) =
-    VPMaterialEvalWorkItem(geom.pi, geom.ps, geom.n, geom.dpdu, geom.dpdv, w.time, geom.ns, geom.dpdus, geom.dpdvs,
+    VPMaterialEvalWorkItem(geom.pi, geom.ps, geom.clearance, geom.n, geom.dpdu, geom.dpdv, w.time, geom.ns, geom.dpdus, geom.dpdvs,
                            geom.uv, face_idx, bary, geom.ns, w.material_idx, w.interface, w.lambda, w.pixel_index, beta,
                            w.r_u, w.r_l, w.depth, w.eta_scale, false, true, w.prev_intr_p, w.prev_intr_n,
                            w.current_medium)
@@ -243,6 +243,8 @@ as outlined on a 7900 XTX (within 1.5%, both traversals).
     p0 = Point3f(work.pi)
     n = c.n
     p = p0
+    # How far along `d` the first step starts, to be clear of the surface it enters by.
+    entry = work.clearance / max(abs(dot(d, work.n)), 0.1f0)
     have_opposite = false
     opposite_distance = 0f0
     for bounce in Int32(0):Int32(BSSRDF_MAX_BOUNCES - 1)
@@ -307,10 +309,10 @@ as outlined on a 7900 XTX (within 1.5%, both traversals).
 
         t = -log(1f0 - randt) / sample_sigma_t
         t_max = bounce == Int32(0) ? max(t, 10f0 / _minimum(st)) : t
-        origin = bounce == Int32(0) ? Point3f(p + d * 1f-4) : p
+        origin = bounce == Int32(0) ? Point3f(p + d * entry) : p
         found, primitive, t_hit, barycentric, _ = Raycore.closest_hit(accel, Raycore.Ray(o = origin, d = d, t_max = t_max))
         surface = found && t_hit <= t_max
-        surface_t = bounce == Int32(0) ? t_hit + 1f-4 : t_hit
+        surface_t = bounce == Int32(0) ? t_hit + entry : t_hit
         if bounce == Int32(0) && surface
             have_opposite = true
             opposite_distance = dot(Vec3f(origin + t_hit * d - p0), -n)
@@ -334,7 +336,7 @@ as outlined on a 7900 XTX (within 1.5%, both traversals).
         throughput = throughput * (hit ? transmittance : ss * transmittance) / _dot4(channel_pdf, pdf)
         if hit
             all(isfinite, throughput.data) || return fail
-            geom = vp_compute_surface_geometry(primitive, barycentric, Point3f(p + d), -d, 1f0)
+            geom = vp_compute_surface_geometry(primitive, barycentric)
             exit_work = _at_exit(work, geom, primitive.metadata.primitive_index, SVector{3, Float32}(barycentric),
                                  throughput)
             return (true, exit_work, geom.ns)

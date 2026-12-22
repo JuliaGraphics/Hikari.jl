@@ -188,6 +188,7 @@ struct VPMaterialEvalWorkItem
     # Surface interaction data (matching pbrt-v4 MaterialEvalWorkItem order)
     pi::Point3f                     # Intersection point
     ps::Point3f                     # Where shadow rays leave (see `vp_shadow_point`)
+    clearance::Float32              # How far off the surface a ray that leaves it starts
     n::Vec3f                        # Geometric normal
     dpdu::Vec3f                     # Geometric position derivative w.r.t. u
     dpdv::Vec3f                     # Geometric position derivative w.r.t. v
@@ -334,6 +335,7 @@ struct VPHitSurfaceWorkItem
     # Hit geometry (matching pbrt-v4 SurfaceInteraction decomposition)
     pi::Point3f                     # Intersection point
     ps::Point3f                     # Where shadow rays leave (see `vp_shadow_point`)
+    clearance::Float32              # How far off the surface a ray that leaves it starts
     n::Vec3f                        # Geometric normal
     dpdu::Vec3f                     # Geometric position derivative w.r.t. u
     dpdv::Vec3f                     # Geometric position derivative w.r.t. v
@@ -370,7 +372,7 @@ end
 # Constructor from VPRayWorkItem with hit geometry.
 function VPHitSurfaceWorkItem(
     work::VPRayWorkItem,
-    pi::Point3f, ps::Point3f, n::Vec3f, dpdu::Vec3f, dpdv::Vec3f,
+    pi::Point3f, ps::Point3f, clearance::Float32, n::Vec3f, dpdu::Vec3f, dpdv::Vec3f,
     ns::Vec3f, dpdus::Vec3f, dpdvs::Vec3f,
     uv::Point2f, mat_idx::SetKey,
     interface::MediumInterfaceIdx,
@@ -378,7 +380,7 @@ function VPHitSurfaceWorkItem(
 )
     VPHitSurfaceWorkItem(
         work.ray,
-        pi, ps, n, dpdu, dpdv, ns, dpdus, dpdvs, uv, mat_idx, interface,
+        pi, ps, clearance, n, dpdu, dpdv, ns, dpdus, dpdvs, uv, mat_idx, interface,
         face_idx, bary,
         work.lambda, work.pixel_index,
         work.beta, work.r_u, work.r_l,
@@ -393,7 +395,7 @@ end
 # (wo and material_idx are computed externally, e.g. after Mix resolution).
 function VPMaterialEvalWorkItem(work::VPHitSurfaceWorkItem, wo::Vec3f, material_idx::SetKey)
     VPMaterialEvalWorkItem(
-        work.pi, work.ps, work.n, work.dpdu, work.dpdv, work.ray.time,
+        work.pi, work.ps, work.clearance, work.n, work.dpdu, work.dpdv, work.ray.time,
         work.ns, work.dpdus, work.dpdvs, work.uv,
         work.face_idx, work.bary,
         wo, material_idx, work.interface,

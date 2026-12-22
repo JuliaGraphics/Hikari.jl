@@ -112,4 +112,5 @@ const TEST_FILES = [
     "test_tlas_instance_override.jl",
     "test_volpath_cull_mask.jl",
     "test_transparent_shadows.jl",
+    "test_light_at_every_scale.jl",
 ]

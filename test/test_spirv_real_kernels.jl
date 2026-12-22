@@ -96,7 +96,7 @@ import .SPIRVTestUtils: check, check_not, check_vendor_safety, spirv_opt_roundtr
         end
     end
 
-    # ── Test 3: VPMaterialEvalWorkItem kernel (27 fields with SVector) ──
+    # ── Test 3: VPMaterialEvalWorkItem kernel (28 fields with SVector) ──
     @testset "VPMaterialEvalWorkItem — SVector + SetKey" begin
         function material_eval_kernel(items, output)
             i = Lava.lava_global_invocation_id_x()

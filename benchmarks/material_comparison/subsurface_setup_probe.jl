@@ -16,7 +16,7 @@ using Raycore
     ray = Raycore.Ray(o=Point3f(0,-4,0),d=-n,t_max=Inf32)
     rw = Hikari.VPRayWorkItem(ray, lambda, Int32(j))
     mi = interfaces[UInt32(1)]
-    hw = Hikari.VPHitSurfaceWorkItem(rw, p, p + 1f-4 * n, n, du, dv, n, du, dv,
+    hw = Hikari.VPHitSurfaceWorkItem(rw, p, p + 1f-4 * n, 1f-4, n, du, dv, n, du, dv,
         Point2f(0), mi.material, mi, UInt32(1), Hikari.SVector{3,Float32}(1,0,0))
     work = Hikari.VPMaterialEvalWorkItem(hw, n, mi.material)
     exited, updated = Hikari.subsurface_scatter(b, work, accel, Int32(1))
