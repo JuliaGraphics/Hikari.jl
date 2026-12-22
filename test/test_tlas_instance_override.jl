@@ -159,6 +159,39 @@ end
                                           transforms[1:2])
     end
 
+    # ── 3b. Instances whose material is a MediumInterface ───────────────────
+    # The batch once wrapped such a material in a second MediumInterface, which
+    # lost its media and `shadows` and left a surface no kernel could shade.
+    @testset "a batch keeps the media and shadows of MediumInterface materials" begin
+        backend = Mantle.defaultbackend()
+        sphere = normal_mesh(Tesselation(Sphere(GeometryBasics.Point3f(0,0,0), 0.35f0), 16))
+        fog = Hikari.HomogeneousMedium(σ_a = Hikari.RGBSpectrum(0.5f0), σ_s = Hikari.RGBSpectrum(0f0))
+        materials = Hikari.Material[
+            Hikari.MediumInterface(Hikari.Glass(ior = 1.5); shadows = 1.5),
+            Hikari.MediumInterface(Hikari.Glass(ior = 1.5); inside = fog)]
+        transforms = Raycore.Mat4f[_shift_mat(-0.6, 0, 0.5), _shift_mat(0.6, 0, 0.5)]
+        function lit(fill!)
+            scene = Hikari.Scene(; backend)
+            push!(scene, _floor_mesh(), Hikari.Diffuse(color = Hikari.RGBSpectrum(0.3f0, 0.3f0, 0.3f0)))
+            fill!(scene)
+            push!(scene, Hikari.PointLight(GeometryBasics.Point3f(0, -2, 3), Hikari.RGBSpectrum(30f0)))
+            Hikari.sync!(scene)
+            return scene
+        end
+        batched = lit(scene -> push!(scene, sphere, materials, transforms))
+        single = lit(scene -> foreach((m, t) -> push!(scene, sphere, Hikari.Material[m], [t]), materials, transforms))
+        alone = lit(scene -> foreach(m -> push!(scene, m), materials))
+        interfaces = Array(batched.media_interfaces)
+        @test interfaces == Array(single.media_interfaces)
+        @test interfaces == Array(alone.media_interfaces)
+        @test count(mi -> mi.shadows == 1.5f0, interfaces) == 1
+
+        film, camera = _make_film_camera(48)
+        img = _render(batched, film, camera; backend, hw = false, samples = 4, depth = 6)
+        @test all(p -> isfinite(p.r) && isfinite(p.g) && isfinite(p.b), img)
+        @test _channel_maxes(img).g > 0.1f0
+    end
+
     # ── 4. SW-path render: each instance shows its own color ────────────────
     @testset "SW render: per-instance materials produce distinct colors" begin
         backend = Mantle.defaultbackend()
@@ -219,16 +252,14 @@ end
         Hikari.sync!(scene)
 
         # Hardware structure: 1 floor BLAS + 1 sphere BLAS = 2 total, 5 instances,
-        # 2 batches (floor=1, sphere=4). All sphere instances share the second BLAS
-        # (a batch holds it as its backend's `geometryref`: the object on Vulkan,
-        # its table index on Metal); their per-instance custom_indices are distinct
-        # nonzero overrides.
+        # 2 batches (floor=1, sphere=4). All sphere instances share the second BLAS;
+        # their per-instance custom_indices are distinct nonzero overrides.
         @test length(scene.accel.blas_list) == 2
         @test Raycore.n_instances(scene.accel) == 5
         @test length(scene.accel.instances) == 2
         @test scene.accel.instances[1].n == 1
         @test scene.accel.instances[2].n == 4
-        @test scene.accel.instances[2].blas === Mantle.geometryref(scene.accel, 2)
+        @test scene.accel.instances[2].blas === scene.accel.blas_list[2]
         sphere_records = Array(scene.accel.instances[2].records)
         overrides = UInt32[(r.id & 0x00FFFFFF) for r in sphere_records[1:4]]
         @test all(o != UInt32(0) for o in overrides)

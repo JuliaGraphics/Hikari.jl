@@ -109,4 +109,7 @@ const TEST_FILES = [
     "test_volpath_state_show.jl",
     "test_volpath_waves.jl",
     "test_oidn.jl",
+    "test_tlas_instance_override.jl",
+    "test_volpath_cull_mask.jl",
+    "test_transparent_shadows.jl",
 ]

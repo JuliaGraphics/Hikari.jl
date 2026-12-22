@@ -170,7 +170,7 @@ end
 """
     push_interfaces!(scene, materials) -> Vector{UInt32}
 
-`push!(scene, MediumInterface(m))` for every `m` in `materials`, as one batch.
+`push!(scene, m)` for every `m` in `materials`, as one batch.
 
 One material object is one interface, however many instances name it (a
 meshscatter in one colour). The interfaces already in the scene are looked up
@@ -181,7 +181,7 @@ count: 20k instances held 2.7 GB of GPU memory, and 100k could not be built.
 """
 function push_interfaces!(scene::Scene, materials::AbstractVector{<:Material})
     keys = IdDict{Material, MediumInterfaceIdx}()
-    wanted = map(m -> get!(() -> interface_key(scene, MediumInterface(m)), keys, m), materials)
+    wanted = map(m -> get!(() -> interface_key(scene, m), keys, m), materials)
     # The first index of an equal interface, as `findfirst` gave.
     index = Dict{MediumInterfaceIdx, UInt32}()
     for (i, mi) in enumerate(Array(scene.media_interfaces))

@@ -233,6 +233,7 @@ Base.push!(scene::Scene, ::Nothing) = SetKey()
 
 """
     interface_key(scene, medium::MediumInterface) -> MediumInterfaceIdx
+    interface_key(scene, material::Material) -> MediumInterfaceIdx
 
 Push `medium`'s material and both media and return the keys they got: what
 `scene.media_interfaces` stores for it. `push!(scene, ::MediumInterface)` and
@@ -242,6 +243,7 @@ function interface_key(scene::Scene, medium::MediumInterface)
     mat_idx = push!(scene.materials, resolve_material(scene, surface_material(medium.material)))
     return MediumInterfaceIdx(mat_idx, push!(scene, medium.inside), push!(scene, medium.outside), medium.shadows)
 end
+interface_key(scene::Scene, material::Material) = interface_key(scene, MediumInterface(material))
 
 function Base.push!(scene::Scene, medium::MediumInterface)
     mi = interface_key(scene, medium)
