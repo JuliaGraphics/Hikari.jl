@@ -382,14 +382,14 @@ end
     material_queues, surface_hits,
     pixel_L, accel, media_interfaces, media, materials, lights, rgb2spec_table,
     bvh_nodes, light_to_bit_trail,
-    num_infinite_lights::Int32, num_bvh_lights::Int32, max_depth::Int32,
+    num_infinite_lights::Int32, num_bvh_lights::Int32, sky_lit::Bool, max_depth::Int32,
 )
     i = @index(Global)
     if i <= cur.size[1]
         vp_trace!(cur.items[i], Int32(i), cur.items, next_ray_queue, infinite_light_indices, medium_sample_queue,
                   material_queues, surface_hits,
                   pixel_L, accel, media_interfaces, media, materials, lights, rgb2spec_table,
-                  bvh_nodes, light_to_bit_trail, num_infinite_lights, num_bvh_lights, max_depth)
+                  bvh_nodes, light_to_bit_trail, num_infinite_lights, num_bvh_lights, sky_lit, max_depth)
     end
 end
 
@@ -398,7 +398,7 @@ end
     material_queues, surface_hits,
     pixel_L, accel, media_interfaces, media, materials, lights, rgb2spec_table,
     bvh_nodes, light_to_bit_trail,
-    num_infinite_lights::Int32, num_bvh_lights::Int32, max_depth::Int32,
+    num_infinite_lights::Int32, num_bvh_lights::Int32, sky_lit::Bool, max_depth::Int32,
 )
     # A medium ray: delta tracking is bounded by the hit and delivers the surface.
     if has_medium(work.medium_idx)
@@ -419,7 +419,7 @@ end
             # Surface misses have all their path state here. Evaluate before
             # discarding it rather than contending on a queue and copying it
             # out and back in. Medium escape records still run after tracking.
-            if num_infinite_lights > 0
+            if sky_lit
                 vp_handle_escaped_rays_kernel!(VPEscapedRayWorkItem(work),
                     pixel_L, rgb2spec_table, lights, bvh_nodes, light_to_bit_trail,
                     infinite_light_indices, num_infinite_lights, num_bvh_lights)

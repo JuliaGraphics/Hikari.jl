@@ -152,7 +152,7 @@ function trace_arguments(state::VolPathState, @nospecialize(refs), cur::WorkQueu
                       state.pixel_L, refs.accel, refs.media_interfaces, refs.media,
                       cut_set(refs.materials), refs.lights, state.rgb2spec_table,
                       state.bvh_nodes, state.light_to_bit_trail,
-                      state.num_infinite_lights, state.num_bvh_lights, state.max_depth)
+                      state.num_infinite_lights, state.num_bvh_lights, state.sky_lit, state.max_depth)
 end
 function trace_pass!(g, state::VolPathState, @nospecialize(refs), cur::WorkQueue, nxt::WorkQueue)
     Mantle.dispatch!(g, vp_trace_kernel!, trace_arguments(state, refs, cur, nxt),
@@ -362,7 +362,7 @@ function finish_round_passes!(g, state::VolPathState, @nospecialize(refs), cur::
         has_lights && medium_dl_pass!(g, state, refs)
         medium_scatter_pass!(g, state, refs, nxt)
     end
-    has_media && state.num_infinite_lights > 0 && escaped_pass!(g, state, refs)
+    has_media && state.sky_lit && escaped_pass!(g, state, refs)
     shade_pass!(g, state, refs, cur, nxt; group = has_media ? volume_workgroupsize() : DEFAULT_WORKGROUPSIZE)
     has_lights && shadow_pass!(g, state, refs)
     return g

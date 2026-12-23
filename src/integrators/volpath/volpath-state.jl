@@ -103,7 +103,8 @@ mutable struct VolPathState{Backend}
     light_to_bit_trail::AbstractVector{UInt32}         # Per-light bit trail (GPU)
     infinite_light_indices::AbstractVector{Int32}       # Flat indices of infinite lights (GPU)
     num_bvh_lights::Int32                               # Count of bounded lights in BVH
-    num_infinite_lights::Int32                          # Count of infinite lights
+    num_infinite_lights::Int32                          # Count of the infinite lights that are sampled
+    sky_lit::Bool                                       # Whether an escaping ray finds light
     num_lights::Int32
 
     # Render parameters
@@ -248,12 +249,14 @@ function VolPathState(
         infinite_light_indices = bvh_gpu.infinite_light_indices
         num_bvh_lights = bvh_gpu.num_bvh_lights
         num_infinite_lights = bvh_gpu.num_infinite_lights
+        sky_lit = bvh_gpu.sky_lit
     else
         bvh_nodes = alloc!(mem, LightBVHNode, 1)
         light_to_bit_trail = alloc!(mem, UInt32, 1)
         infinite_light_indices = alloc!(mem, Int32, 1)
         num_bvh_lights = Int32(0)
         num_infinite_lights = Int32(0)
+        sky_lit = false
     end
 
     # Create SobolRNG (allocated once, reused across frames)
@@ -270,7 +273,7 @@ function VolPathState(
         rgb2spec_table, cie_table,
         sensor.output_from_sensor, sensor.imaging_ratio,
         bvh_nodes, light_to_bit_trail, infinite_light_indices,
-        num_bvh_lights, num_infinite_lights, Int32(n_lights),
+        num_bvh_lights, num_infinite_lights, sky_lit, Int32(n_lights),
         Int32(max_depth), Int32(rr_depth), Int32(width), Int32(height),
         sobol_rng,
         # The material queues (built once the scene's adapted materials are

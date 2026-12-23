@@ -114,4 +114,5 @@ const TEST_FILES = [
     "test_transparent_shadows.jl",
     "test_light_at_every_scale.jl",
     "test_light_through_glass_once.jl",
+    "test_ambient_light_not_sampled.jl",
 ]

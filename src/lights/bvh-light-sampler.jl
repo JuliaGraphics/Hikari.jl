@@ -278,9 +278,10 @@ node array and bit trail array are uploaded to GPU for kernel use.
 struct BVHLightSampler
     nodes::Vector{LightBVHNode}                # CPU node array
     light_to_bit_trail::Vector{UInt32}          # Per-light bit trail (indexed by flat light index)
-    infinite_light_indices::Vector{Int32}       # Flat indices of infinite lights
+    infinite_light_indices::Vector{Int32}       # Flat indices of the infinite lights that are sampled
     num_bvh_lights::Int32
     num_infinite_lights::Int32
+    sky_lit::Bool                               # Whether an escaping ray finds light
 end
 
 """
@@ -288,12 +289,16 @@ end
 
 Build a BVHLightSampler from a MultiTypeSet of lights.
 Separates infinite and bounded lights, builds BVH over bounded lights.
+
+The ambient light is left out: it is not sampled (`light_sampled`), and as one of the infinite
+lights it took an even share of the samples for nothing, half of them in a scene of lamps. Cycles
+leaves a uniform background out as well (`LightManager::test_enabled_lights`).
 """
 function BVHLightSampler(lights::Raycore.MultiTypeSet; scene_radius::Float32=10f0)
     n = length(lights)
     if n == 0
         return BVHLightSampler(
-            LightBVHNode[], zeros(UInt32, 0), Int32[], Int32(0), Int32(0),
+            LightBVHNode[], zeros(UInt32, 0), Int32[], Int32(0), Int32(0), false,
         )
     end
 
@@ -306,12 +311,14 @@ function BVHLightSampler(lights::Raycore.MultiTypeSet; scene_radius::Float32=10f
     # Separate bounded and infinite lights
     bvh_lights = Tuple{Int32, LightBounds}[]  # (flat_idx, bounds)
     infinite_indices = Int32[]
+    sky_lit = false
 
     for flat_idx in 1:n
         light_key = flat_to_light_index(cpu_lights, Int32(flat_idx))
         lb = Raycore.with_index(light_bounds, cpu_lights, light_key, scene_radius)
         if isnothing(lb)
-            push!(infinite_indices, Int32(flat_idx))
+            sky_lit |= Raycore.with_index(paints_escaped_rays, cpu_lights, light_key)
+            Raycore.with_index(light_sampled, cpu_lights, light_key) && push!(infinite_indices, Int32(flat_idx))
         elseif lb.phi > 0f0
             push!(bvh_lights, (Int32(flat_idx), lb))
         end
@@ -322,7 +329,7 @@ function BVHLightSampler(lights::Raycore.MultiTypeSet; scene_radius::Float32=10f
     if isempty(bvh_lights)
         return BVHLightSampler(
             LightBVHNode[], light_to_bit_trail, infinite_indices,
-            Int32(0), Int32(length(infinite_indices)),
+            Int32(0), Int32(length(infinite_indices)), sky_lit,
         )
     end
 
@@ -332,7 +339,7 @@ function BVHLightSampler(lights::Raycore.MultiTypeSet; scene_radius::Float32=10f
 
     return BVHLightSampler(
         nodes, light_to_bit_trail, infinite_indices,
-        Int32(length(bvh_lights)), Int32(length(infinite_indices)),
+        Int32(length(bvh_lights)), Int32(length(infinite_indices)), sky_lit,
     )
 end
 
@@ -493,5 +500,6 @@ function bvh_to_gpu(mem, sampler::BVHLightSampler)
         infinite_light_indices = inf_indices_gpu,
         num_bvh_lights = sampler.num_bvh_lights,
         num_infinite_lights = sampler.num_infinite_lights,
+        sky_lit = sampler.sky_lit,
     )
 end

@@ -210,7 +210,8 @@ function refresh_lights!(vp::VolPath, scene::AbstractScene)
     fits(dev, host) = length(dev) == max(1, length(host))
     if fits(st.bvh_nodes, sampler.nodes) && fits(st.light_to_bit_trail, sampler.light_to_bit_trail) &&
        fits(st.infinite_light_indices, sampler.infinite_light_indices) &&
-       sampler.num_bvh_lights == st.num_bvh_lights && sampler.num_infinite_lights == st.num_infinite_lights
+       sampler.num_bvh_lights == st.num_bvh_lights && sampler.num_infinite_lights == st.num_infinite_lights &&
+       sampler.sky_lit == st.sky_lit
         for (dev, host) in ((st.bvh_nodes, sampler.nodes), (st.light_to_bit_trail, sampler.light_to_bit_trail),
                             (st.infinite_light_indices, sampler.infinite_light_indices))
             isempty(host) || copyto!(dev, 1, host, 1, length(host))

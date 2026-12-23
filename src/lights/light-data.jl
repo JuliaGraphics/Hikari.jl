@@ -236,6 +236,12 @@ its background painted, and it does not: the sky came out black whatever `backgr
 paints_escaped_rays(l::LightData) = l.kind == LightKind.AMBIENT || l.kind == LightKind.ENVIRONMENT
 
 """
+Whether light sampling can find `light`. The ambient light is the same from everywhere, which paths
+that escape find as well as any sampling (see `sample_light_spectral`).
+"""
+light_sampled(l::LightData) = l.kind != LightKind.AMBIENT && l.kind != LightKind.NONE
+
+"""
 The environment map of an environment light, from the textures of `lights`: a value on the device,
 whose arrays are the slots' entries.
 """
