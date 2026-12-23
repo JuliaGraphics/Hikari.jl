@@ -21,9 +21,9 @@
 <script>
 var TILE_MAX = 0.07, E_LOW = 0.95, E_HIGH = 1.05;
 var scenes = [
+{"name":"medium_null_interface_homog","tile":0.0417,"energy":1.0245,"ref":"ref_medium_null_interface_homog.png","rec":"rec_medium_null_interface_homog.png"},
 {"name":"mat_coatedconductor_bk7_light_area","tile":0.0571,"energy":0.9886,"ref":"ref_mat_coatedconductor_bk7_light_area.png","rec":"rec_mat_coatedconductor_bk7_light_area.png"},
 {"name":"medium_coffee_point","tile":0.0063,"energy":0.9905,"ref":"ref_medium_coffee_point.png","rec":"rec_medium_coffee_point.png"},
-{"name":"medium_null_interface_homog","tile":0.0397,"energy":0.9949,"ref":"ref_medium_null_interface_homog.png","rec":"rec_medium_null_interface_homog.png"},
 {"name":"mat_dielectric_rough_high_light_area","tile":0.0167,"energy":0.9955,"ref":"ref_mat_dielectric_rough_high_light_area.png","rec":"rec_mat_dielectric_rough_high_light_area.png"},
 {"name":"mat_dielectric_bk7_light_distant","tile":0.0566,"energy":1.0038,"ref":"ref_mat_dielectric_bk7_light_distant.png","rec":"rec_mat_dielectric_bk7_light_distant.png"},
 {"name":"mat_dielectric_light_distant","tile":0.0062,"energy":0.9963,"ref":"ref_mat_dielectric_light_distant.png","rec":"rec_mat_dielectric_light_distant.png"},
@@ -155,7 +155,6 @@ var scenes = [
 {"name":"mat_coateddiffuse_aniso_light_point","tile":0.0041,"energy":1.0002,"ref":"ref_mat_coateddiffuse_aniso_light_point.png","rec":"rec_mat_coateddiffuse_aniso_light_point.png"},
 {"name":"mat_coateddiffuse_f11_light_point","tile":0.0146,"energy":1.0002,"ref":"ref_mat_coateddiffuse_f11_light_point.png","rec":"rec_mat_coateddiffuse_f11_light_point.png"},
 {"name":"light_spot_narrow","tile":0.0058,"energy":1.0002,"ref":"ref_light_spot_narrow.png","rec":"rec_light_spot_narrow.png"},
-{"name":"medium_cloud_point","tile":0.0127,"energy":1.0001,"ref":"ref_medium_cloud_point.png","rec":"rec_medium_cloud_point.png"},
 {"name":"light_point_side","tile":0.0037,"energy":1.0001,"ref":"ref_light_point_side.png","rec":"rec_light_point_side.png"},
 {"name":"mat_coateddiffuse_rough_light_spot","tile":0.01,"energy":0.9999,"ref":"ref_mat_coateddiffuse_rough_light_spot.png","rec":"rec_mat_coateddiffuse_rough_light_spot.png"},
 {"name":"light_point_side_specular","tile":0.011,"energy":1.0001,"ref":"ref_light_point_side_specular.png","rec":"rec_light_point_side_specular.png"},
@@ -173,6 +172,7 @@ var scenes = [
 {"name":"mat_diffuse_colored_light_spot","tile":0.0041,"energy":1.0001,"ref":"ref_mat_diffuse_colored_light_spot.png","rec":"rec_mat_diffuse_colored_light_spot.png"},
 {"name":"mat_coatedconductor_reflectance_light_point","tile":0.0161,"energy":0.9999,"ref":"ref_mat_coatedconductor_reflectance_light_point.png","rec":"rec_mat_coatedconductor_reflectance_light_point.png"},
 {"name":"mat_conductor_aniso_light_point","tile":0.0035,"energy":1.0001,"ref":"ref_mat_conductor_aniso_light_point.png","rec":"rec_mat_conductor_aniso_light_point.png"},
+{"name":"medium_cloud_point","tile":0.0118,"energy":1.0001,"ref":"ref_medium_cloud_point.png","rec":"rec_medium_cloud_point.png"},
 {"name":"mat_conductor_gold_light_distant","tile":0.0079,"energy":1.0001,"ref":"ref_mat_conductor_gold_light_distant.png","rec":"rec_mat_conductor_gold_light_distant.png"},
 {"name":"light_point_top_specular","tile":0.004,"energy":1.0001,"ref":"ref_light_point_top_specular.png","rec":"rec_light_point_top_specular.png"},
 {"name":"mat_dielectric_rough_light_area","tile":0.0229,"energy":0.9999,"ref":"ref_mat_dielectric_rough_light_area.png","rec":"rec_mat_dielectric_rough_light_area.png"},
@@ -193,6 +193,7 @@ var scenes = [
 {"name":"mat_conductor_aniso_light_distant","tile":0.0029,"energy":1.0001,"ref":"ref_mat_conductor_aniso_light_distant.png","rec":"rec_mat_conductor_aniso_light_distant.png"},
 {"name":"mat_conductor_silver_light_point","tile":0.0085,"energy":1.0001,"ref":"ref_mat_conductor_silver_light_point.png","rec":"rec_mat_conductor_silver_light_point.png"},
 {"name":"mat_conductor_aniso_light_spot","tile":0.0078,"energy":1.0001,"ref":"ref_mat_conductor_aniso_light_spot.png","rec":"rec_mat_conductor_aniso_light_spot.png"},
+{"name":"light_point_plus_ambient","tile":0.004,"energy":0.9999,"ref":"ref_light_point_plus_ambient.png","rec":"rec_light_point_plus_ambient.png"},
 {"name":"mat_conductor_gold_light_point","tile":0.0087,"energy":1.0001,"ref":"ref_mat_conductor_gold_light_point.png","rec":"rec_mat_conductor_gold_light_point.png"},
 {"name":"sensor_iso200","tile":0.0108,"energy":1.0001,"ref":"ref_sensor_iso200.png","rec":"rec_sensor_iso200.png"},
 {"name":"tex_diffuse_imagemap_srgb_light_point","tile":0.0006,"energy":1.0001,"ref":"ref_tex_diffuse_imagemap_srgb_light_point.png","rec":"rec_tex_diffuse_imagemap_srgb_light_point.png"},
@@ -212,7 +213,6 @@ var scenes = [
 {"name":"cam_dof_far_light_point","tile":0.0063,"energy":1.0,"ref":"ref_cam_dof_far_light_point.png","rec":"rec_cam_dof_far_light_point.png"},
 {"name":"mat_coatedconductor_rough_light_spot","tile":0.0186,"energy":1.0,"ref":"ref_mat_coatedconductor_rough_light_spot.png","rec":"rec_mat_coatedconductor_rough_light_spot.png"},
 {"name":"light_point_warm_specular","tile":0.0086,"energy":1.0,"ref":"ref_light_point_warm_specular.png","rec":"rec_light_point_warm_specular.png"},
-{"name":"light_point_plus_ambient","tile":0.0052,"energy":1.0,"ref":"ref_light_point_plus_ambient.png","rec":"rec_light_point_plus_ambient.png"},
 {"name":"medium_tinted_point","tile":0.0047,"energy":1.0,"ref":"ref_medium_tinted_point.png","rec":"rec_medium_tinted_point.png"},
 {"name":"mat_conductor_gold_light_spot","tile":0.011,"energy":1.0,"ref":"ref_mat_conductor_gold_light_spot.png","rec":"rec_mat_conductor_gold_light_spot.png"},
 {"name":"mat_conductor_rough_light_point","tile":0.0042,"energy":1.0,"ref":"ref_mat_conductor_rough_light_point.png","rec":"rec_mat_conductor_rough_light_point.png"},
