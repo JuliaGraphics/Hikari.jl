@@ -88,15 +88,27 @@ instruction_count(::Type{TransparentBSDF}) = 1
     node_f(s, prog, i, 1, 1, sc) * _saturate3(node_v(s, prog, i, 2, 1, sc))
 
 """
-The transparency of a program of Transparent BSDFs alone, as an alpha test runs one
-(`transparency_graph`): how many there are is the program's, so they are walked at run time.
+    program_transparency(prog, textures, sc, ::Val{Panes}, shadow::Bool) -> Vec3f
+
+The transparency of a program of Transparent BSDFs, as an alpha test runs one
+(`transparency_graph`): how many there are is the program's, so they are walked at run time. With
+`Panes` some may be clear panes (`clear_pane`), whose glass lets a `shadow` ray through; a path
+crosses it by the glass's own lobe.
 """
-@noinline function program_transparency(prog::AbstractVector{<:NodeInstr}, textures, sc::ShaderContext)
+@noinline function program_transparency(prog::AbstractVector{<:NodeInstr}, textures, sc::ShaderContext,
+                                        ::Val{Panes}, shadow::Bool) where {Panes}
     s, i = run_values(prog, textures, sc)
     t = Vec3f(0)
     while (@inbounds prog[i]).op != NodeOp.RESULT
-        t += transparency(s, prog, i, sc)
-        i = next_node(prog, i, 1)
+        if Panes && (@inbounds prog[i]).op == NodeOp.PRINCIPLED
+            p = principled_inputs(s, prog, i, sc)
+            t += Vec3f(p.weight * (1f0 - clamp(p.alpha, 0f0, 1f0)))
+            shadow && (t += pane_transmittance(p, sc, LobeSetup(lookup_tables(textures), false)))
+            i = next_node(prog, i, instruction_count(PrincipledBSDF))
+        else
+            t += transparency(s, prog, i, sc)
+            i = next_node(prog, i, 1)
+        end
     end
     return t
 end
@@ -508,27 +520,48 @@ end
 Cycles' `bsdf_thin_glass_setup`: a slab of glass of no thickness, which reflects what its two
 interfaces and the light between them reflect, and lets the rest through, tinted by `color` along
 its path in the slab, as a reflection mirrored to the far side and roughened for two refractions.
+What a smooth slab lets through stays sharp on paths that regularize: it does not bend, and light
+sampling reached the lamps behind it (`lit_through`).
 """
 @inline function thin_glass(lut, w::Vec3f, n::Vec3f, alpha::Float32, ior::Float32, reflection_tint::Vec3f, color::Vec3f,
                             wo::Vec3f, present::Bool)
     cos_i = dot(n, wo)
-    sin2_t = (1f0 - cos_i^2) / ior^2
-    transmission_alpha = clamp(alpha * sqrt(max(3.4f0 * (ior - 1f0) * (ior - 0.5f0)^2 / ior^3, 0f0)), 0f0, 1f0)
+    transmission_alpha = clamp(alpha * 3.4f0 * (ior - 1f0) * (ior - 0.5f0)^2 / ior^3, 0f0, 1f0)
     reflection_lobe = MicrofacetLobe{:reflection}(NoFresnel(reflection_tint); alpha_x = alpha)
     through_lobe = MicrofacetLobe{:thin}(NoFresnel(Vec3f(1)); alpha_x = transmission_alpha)
     present || return (absent(reflection_lobe, n), absent(through_lobe, n))
-    cos_t = sqrt(max(1f0 - sin2_t, 0f0))
+    R, T = thin_glass_fresnel(ior, reflection_tint, color, cos_i)
+    reflection = first(setup_fresnel(lut, Weighted(reflection_lobe, R .* w, n), cos_i))
+    through_setup = LobeSetup(lut.lut, lut.regularize && !smooth_glass(transmission_alpha))
+    through = first(setup_fresnel(through_setup, Weighted(through_lobe, T .* w, n), cos_i))
+    return (reflection, through)
+end
+
+"""What the slab of [`thin_glass`](@ref) reflects and lets through at the cosine `cos_i`, as Cycles' `bsdf_thin_glass_fresnel`."""
+@inline function thin_glass_fresnel(ior::Float32, reflection_tint::Vec3f, color::Vec3f, cos_i::Float32)
+    cos_t = sqrt(max(1f0 - (1f0 - cos_i^2) / ior^2, 0f0))
     f0 = min.(_f0_from_ior(ior) .* reflection_tint, 1f0)
     r1 = f0 .+ (1f0 .- f0) .* _schlick_shape(cos_i, ior)
     t1 = 1f0 .- r1
     c = cos_t > 0f0 ? _pow3(max.(color, 0f0), 1f0 / cos_t) : Vec3f(0)
     rc = r1 .* c
     T = c .* t1 .* t1 ./ max.(1f0 .- rc .* rc, 1f-6)
-    R = r1 .+ T .* r1 .* c
-    reflection = first(setup_fresnel(lut, Weighted(reflection_lobe, R .* w, n), cos_i))
-    through = first(setup_fresnel(lut, Weighted(through_lobe, T .* w, n), cos_i))
-    return (reflection, through)
+    return r1 .+ T .* r1 .* c, T
 end
+
+"""What a clear pane (`clear_pane`) lets straight through: its thin glass under the layers over it."""
+@inline function pane_transmittance(p::PrincipledInputs, sc::ShaderContext, setup)
+    layer = principled_base_layers(Val(false), p, sc, setup)
+    layer.transmission > CLOSURE_WEIGHT_CUTOFF || return Vec3f(0)
+    _, T = thin_glass_fresnel(layer.ior, layer.specular_tint, layer.base_clamped, dot(layer.vn, layer.wo))
+    return layer.transmission * T .* layer.w
+end
+"""Whether a material of these BSDF nodes can have a clear pane (`clear_pane`)."""
+has_pane(::Type{Tuple{}}) = false
+has_pane(::Type{M}) where {M <: Tuple} = has_pane(Base.tuple_type_head(M)) || has_pane(Base.tuple_type_tail(M))
+has_pane(::Type{<:ShaderBSDF}) = false
+has_pane(::Type{<:PrincipledBSDF{Thin}}) where {Thin} = Thin
+has_pane(::Type{SingleScatterBSDF{B, C}}) where {B, C} = has_pane(B)
 
 """
 The Principled BSDF's subsurface: none where its weight is the constant zero; for a thin wall a

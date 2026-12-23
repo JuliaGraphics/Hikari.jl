@@ -50,11 +50,24 @@ ShaderGraph(shader::ShaderNode) = ShaderGraph(closure_cores(shader))
 
 _constant(x, value) = x isa Real && Float32(x) == Float32(value)
 
-"""Whether a shader lets light through unrefracted: a transparent closure, or a Principled BSDF whose alpha is not one."""
+"""Whether a shader lets light through unrefracted: a transparent closure, a Principled BSDF whose alpha is not one, or a clear pane."""
 has_transparency(g::ShaderGraph) =
     any(c -> (c.op == NodeOp.CLOSURE && c.mode[1] == ClosureKind.TRANSPARENT) ||
-             (c.op == NodeOp.PRINCIPLED && !_constant(c.inputs[6], 1)) ||
+             (c.op == NodeOp.PRINCIPLED && !_constant(c.inputs[6], 1)) || clear_pane(c) ||
              node_has_transparency(c.data, c), g.closures)
+
+"""
+    clear_pane(c::NodeCore) -> Bool
+
+Whether the BSDF node `c` is smooth thin glass: a thin-walled Principled BSDF that transmits, of
+constant roughness zero. It does not bend light, so shadow rays pass it, as Cycles gives it a
+transparent closure for all but camera rays (`bsdf_thin_glass_transmission_setup`).
+"""
+clear_pane(c::NodeCore) = c.op == NodeOp.PRINCIPLED && c.inputs[34] isa Real && c.inputs[34] > 0.5 &&
+    c.inputs[4] isa Real && smooth_glass(Float32(c.inputs[4])^2) && !_zero(c.inputs[19])
+"""Whether glass of microfacet width `alpha` is a mirror to Cycles (`alpha_is_almost_specular`)."""
+@inline smooth_glass(alpha::Float32) = alpha * alpha <= 2f-10
+
 node_has_transparency(data, c::NodeCore) = false
 node_transparency(data, c::NodeCore) = nothing
 node_has_transparency(::Nothing, c::NodeCore) = c.op == NodeOp.CLOSURE && c.mode[1] == ClosureKind.DIFFUSE &&
@@ -104,14 +117,17 @@ _zero(x) = _constant(x, 0)
 _one(x) = _constant(x, 1)
 
 """
-The transparency of `g` alone, for alpha tests: its transparent closures, and each Principled
-BSDF whose alpha is not one as the transparent closure its alpha makes of it. Its program reads
-only what the transparency depends on, where the whole shader's runs every closure.
+The transparency of `g` alone, for alpha tests: its transparent closures, each Principled BSDF
+whose alpha is not one as the transparent closure its alpha makes of it, and each clear pane whole
+(`clear_pane`), for what it lets through depends on its layers and the ray's direction. Its program
+reads only what the transparency depends on, where the whole shader's runs every closure.
 """
 function transparency_graph(g::ShaderGraph)
     cores = NodeCore[]
     for c in g.closures
         if c.op == NodeOp.CLOSURE && c.mode[1] == ClosureKind.TRANSPARENT
+            push!(cores, c)
+        elseif clear_pane(c)
             push!(cores, c)
         elseif c.op == NodeOp.PRINCIPLED && !_constant(c.inputs[6], 1)
             push!(cores, NodeCore(NodeOp.CLOSURE, (ClosureKind.TRANSPARENT, 0x00, 0x00),

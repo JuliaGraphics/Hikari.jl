@@ -459,8 +459,8 @@ end
             wo = -ray.d
             accumulate_arealight_hit!(pixel_L, lights, rgb2spec_table,
                 bvh_nodes, light_to_bit_trail, num_infinite_lights, num_bvh_lights,
-                arealight_id, geom.n, geom.uv, wo,
-                work, work.beta, work.r_u, work.r_l, Raycore.area(primitive), rec.t)
+                arealight_id, geom.pi, geom.n, geom.uv, wo,
+                work, work.beta, work.r_u, work.r_l, Raycore.area(primitive))
             # Null-material surface (pbrt `Material "interface"` / nullptr): no BSDF,
             # no direct lighting, so no shading kernel to go to. After its emission (a
             # see-through glowing sheet), the ray goes on at the same depth with the
@@ -584,9 +584,9 @@ last of them.
             n = vp_compute_geometric_normal(primitive)
 
             if Raycore.is_valid(mi.material) && !(mi.shadows > 0f0)
-                # A cutout: what its alpha lets through, the medium unchanged.
+                # A cutout or a clear pane: what it lets through, the medium unchanged.
                 tfc = alpha_filter_context(primitive, barycentric, ray_o, dir, rec.t)
-                T_ray = T_ray * _uplift(rgb2spec_table, surface_transparency_dispatch(materials, mi.material, tfc), lambda)
+                T_ray = T_ray * _uplift(rgb2spec_table, shadow_transparency_dispatch(materials, mi.material, tfc, -dir), lambda)
                 is_black(T_ray) && return blocked
                 continue
             end
@@ -612,7 +612,9 @@ last of them.
                     T_ray = T_ray * ((1f0 - fresnel_dielectric(dot(-dir, ns), mi.shadows)) * η * η)
                     bent_here = true
                 else
-                    T_ray = T_ray * (1f0 - fresnel_dielectric(dot(dir, n), mi.shadows))
+                    # Unbent, `dir` is the light's direction in the air at every surface, as in
+                    # pbrt-v4's ThinDielectricBxDF: nothing is totally reflected.
+                    T_ray = T_ray * (1f0 - fresnel_dielectric(abs(dot(dir, n)), mi.shadows))
                 end
             end
             is_black(T_ray) && return blocked

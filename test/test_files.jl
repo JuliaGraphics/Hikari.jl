@@ -113,4 +113,5 @@ const TEST_FILES = [
     "test_volpath_cull_mask.jl",
     "test_transparent_shadows.jl",
     "test_light_at_every_scale.jl",
+    "test_light_through_glass_once.jl",
 ]

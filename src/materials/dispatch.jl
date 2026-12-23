@@ -139,6 +139,14 @@ any other lets nothing through.
     return with_index(surface_transparency, materials, idx, materials, tfc)
 end
 
+"""What the material `idx` lets straight through to a shadow ray that came along `-wo` (`shadow_transparency`)."""
+@propagate_inbounds function shadow_transparency_dispatch(
+    materials::DeviceSet, idx::SetKey, tfc::TextureFilterContext, wo::Vec3f
+)::Vec3f
+    Raycore.is_valid(idx) || return Vec3f(0)
+    return with_index(shadow_transparency, materials, idx, materials, tfc, wo)
+end
+
 """The coverage of the material `idx` at a hit: 1 opaque, 0 letting everything through."""
 @propagate_inbounds surface_alpha_dispatch(materials::DeviceSet, idx::SetKey, tfc::TextureFilterContext) =
     1f0 - _avg(surface_transparency_dispatch(materials, idx, tfc))

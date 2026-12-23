@@ -771,3 +771,12 @@ mean and is tinted by it over that chance, a shadow ray is tinted by it.
 @propagate_inbounds surface_transparency(::Material, ::Any, ::TextureFilterContext) = Vec3f(0)
 # A material a view of the set does not hold (`shade_set`): one that cannot be cut out.
 @propagate_inbounds surface_transparency(::Nothing, ::Any, ::TextureFilterContext) = Vec3f(0)
+
+"""
+    shadow_transparency(material, textures, tfc, wo) -> Vec3f
+
+What of the light a surface lets straight through to a shadow ray that came along `-wo`: its
+`surface_transparency`, and what a clear pane's glass does not reflect (`clear_pane`).
+"""
+@propagate_inbounds shadow_transparency(material, textures, tfc::TextureFilterContext, ::Vec3f) =
+    surface_transparency(material, textures, tfc)

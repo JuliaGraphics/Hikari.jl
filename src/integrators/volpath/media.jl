@@ -198,6 +198,19 @@ const WINDOWED = Vec3f(0f0, 0f0, 0f0)
 @inline windowed(n::Vec3f) = n == WINDOWED
 
 """
+    lit_through(work) -> Bool
+
+Whether the light behind the surface hit `work` reached the vertex before it already: the
+surface passes shadow rays (`MediumInterface`'s `shadows`, or a `clear_pane`), and that vertex
+sampled the lights. Then neither light sampling here nor a path that crosses may count it again.
+A crossing path keeps that vertex's MIS state, as Cycles' does across a transparent surface
+(`mis_ray_pdf` in shade_surface.h) and pbrt-v4's across an interface (`SkipIntersection`). Paths
+that crossed by a specular bounce counted a lamp behind glass a second time, in rare bright samples.
+"""
+@inline lit_through(work) = (work.interface.shadows > 0f0 || work.interface.pane) && work.depth > Int32(0) &&
+                            !work.specular_bounce && !windowed(work.prev_intr_n)
+
+"""
     regularizes(work, media, regularize::Bool) -> Bool
 
 Whether the BSDF at surface hit `work` is regularized: roughened after the path's

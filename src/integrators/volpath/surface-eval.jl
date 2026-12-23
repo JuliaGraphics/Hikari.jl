@@ -416,6 +416,10 @@ write/read of two `pixel_samples_direct_*` arrays per bounce — measured as
     light_sample = sample_light_spectral(
         rgb2spec_table, lights, light_idx, work.pi, work.lambda, u_light,
     )
+    # The light on the far side of `shadows` glass reached the vertex before this one already. A
+    # pane's glass is a mirror to light sampling; what else a mix has with it scatters light itself.
+    work.interface.shadows > 0f0 && lit_through(work) &&
+        dot(light_sample.wi, work.n) * dot(work.wo, work.n) < 0f0 && return
     hidden = Raycore.with_index(hidden_rays, lights, flat_to_light_index(lights, light_idx))
 
     # The connection to the light, then one shadow ray along it. Under a refracting
@@ -583,21 +587,32 @@ carrier, applies Russian roulette, pushes the continuation ray."""
             sky, jacobian = window_sky(-work.wo, η)
             windowed_out = η > 0f0 && jacobian > 0f0 && is_transmissive(sample.flags) && is_specular(sample.flags) &&
                            work.interface.shadows > 0f0 && !work.specular_bounce && work.any_non_specular_bounces
+            # Across a surface that passes shadow rays the path stays weighed against the light
+            # sampling of the vertex before it (see `lit_through`).
+            crossed = !windowed_out && is_transmissive(sample.flags) && lit_through(work) &&
+                      (work.interface.shadows > 0f0 || is_specular(sample.flags))
+            # Straight through a pane it is the same ray to `Visibility`, as Cycles' transparent bounce
+            # (`path_state_next`); a camera ray crosses by a transmission lobe in both.
+            same_ray = crossed || (work.interface.pane && work.depth > Int32(0) &&
+                                   is_transmissive(sample.flags) && is_specular(sample.flags))
             out_r_l = if windowed_out
                 work.r_l * (infinite_light_pmf(num_infinite_lights, num_bvh_lights) *
                             compute_env_light_pdf(lights, sky) * jacobian)
+            elseif crossed
+                work.r_l
             else
                 new_r_l
             end
             ray_item = VPRayWorkItem(
                 new_ray, new_depth, new_lambda, work.pixel_index,
                 final_beta, work.r_u, out_r_l,
-                work.pi, windowed_out ? WINDOWED : work.ns,
+                crossed ? work.prev_intr_p : work.pi,
+                windowed_out ? WINDOWED : crossed ? work.prev_intr_n : work.ns,
                 new_eta_scale,
-                is_specular(sample.flags),
+                is_specular(sample.flags) && !crossed,
                 work.any_non_specular_bounces || !is_specular(sample.flags),
                 new_medium,
-                bounce_ray_type(sample.flags),
+                same_ray ? work.ray_type : bounce_ray_type(sample.flags),
             )
             push!(next_ray_queue, ray_item)
         end
@@ -788,7 +803,7 @@ end
     VPMaterialEvalWorkItem(w.pi, w.ps, w.clearance, w.n, w.dpdu, w.dpdv, w.time, w.ns, w.dpdus, w.dpdvs, w.uv, w.face_idx, w.bary,
                            w.wo, w.material_idx, w.interface, lambda, w.pixel_index, w.beta, w.r_u, w.r_l, w.depth,
                            w.eta_scale, w.specular_bounce, w.any_non_specular_bounces, w.prev_intr_p, w.prev_intr_n,
-                           w.current_medium)
+                           w.current_medium, w.ray_type)
 
 # Shade one surface hit with the RESOLVED concrete material instance: build
 # the typed BxDF, BSDF sample + RR + continuation push, then direct lighting
@@ -849,20 +864,21 @@ end
 """
     accumulate_arealight_hit!(pixel_L, lights, rgb2spec_table, bvh_nodes,
         light_to_bit_trail, num_infinite_lights, num_bvh_lights,
-        arealight_id, n, uv, wo, path, beta, r_u, r_l, triangle_area, t_hit)
+        arealight_id, p, n, uv, wo, path, beta, r_u, r_l, triangle_area)
 
-Add the emission of a hit on an area light (`arealight_id > 0`) to the pixel,
+Add the emission of a hit at `p` on an area light (`arealight_id > 0`) to the pixel,
 MIS-weighted against light sampling unless the path is a camera ray or came off a
 specular bounce (pbrt-v4's "Handle emitters hit by indirect rays",
 wavefront/integrator.cpp:540). `path` is the ray's work item (wavelengths, depth,
-previous interaction, pixel).
+previous interaction, pixel). The light sampling's density is that of the previous
+interaction, which may lie behind surfaces the path crossed since.
 """
 @propagate_inbounds function accumulate_arealight_hit!(
     pixel_L, lights, rgb2spec_table,
     bvh_nodes, light_to_bit_trail, num_infinite_lights::Int32, num_bvh_lights::Int32,
-    arealight_id::UInt32, n, uv::Point2f, wo::Vec3f,
+    arealight_id::UInt32, p, n, uv::Point2f, wo::Vec3f,
     path, beta::SpectralRadiance, r_u::SpectralRadiance, r_l::SpectralRadiance,
-    triangle_area::Float32, t_hit::Float32,
+    triangle_area::Float32,
 )
     arealight_id > UInt32(0) || return nothing
     light_key = arealight_key(arealight_id)
@@ -879,9 +895,11 @@ previous interaction, pixel).
             num_infinite_lights, num_bvh_lights,
             path.prev_intr_p, path.prev_intr_n, light_flat_index(lights, light_key),
         )
-        cos_theta = abs(dot(Vec3f(n), wo))
+        to_light = Vec3f(p - path.prev_intr_p)
+        distance2 = dot(to_light, to_light)
+        cos_theta = abs(dot(Vec3f(n), to_light)) / sqrt(distance2)
         lightPDF = if cos_theta > 0f0 && triangle_area > 0f0
-            pdf_li = (t_hit * t_hit) / (cos_theta * triangle_area)
+            pdf_li = distance2 / (cos_theta * triangle_area)
             lightChoicePDF * pdf_li
         else
             0f0

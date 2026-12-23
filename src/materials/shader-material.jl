@@ -256,13 +256,22 @@ end
 
 # ── Alpha and guides ────────────────────────────────────────────────────────
 
-@propagate_inbounds function surface_transparency(
-        mat::ShaderMaterial{P, <:ShaderProgram}, textures,
-        tfc::TextureFilterContext
-    ) where {P}
-    sc = ShaderContext(tfc, tfc.n, Vec3f(0), Vec3f(0), Vec3f(0), tfc.n, 1.0f0, Vec3f(0), Point2f(0))
-    return clamp.(program_transparency(shader_programs(textures, mat.alpha)[mat.alpha.idx], textures, sc), 0.0f0, 1.0f0)
+@propagate_inbounds surface_transparency(mat::ShaderMaterial{P, <:ShaderProgram}, textures, tfc::TextureFilterContext) where {P} =
+    alpha_program_transparency(mat, textures, tfc, tfc.n, false)
+@propagate_inbounds shadow_transparency(mat::ShaderMaterial{P, <:ShaderProgram}, textures, tfc::TextureFilterContext, wo::Vec3f) where {P} =
+    alpha_program_transparency(mat, textures, tfc, wo, true)
+
+@propagate_inbounds function alpha_program_transparency(
+        mat::ShaderMaterial{P, A, M}, textures, tfc::TextureFilterContext, wo::Vec3f, shadow::Bool
+    ) where {P, A <: ShaderProgram, M}
+    sc = ShaderContext(tfc, wo, Vec3f(0), Vec3f(0), Vec3f(0), tfc.n, 1.0f0, Vec3f(0), Point2f(0))
+    t = program_transparency(shader_programs(textures, mat.alpha)[mat.alpha.idx], textures, sc, Val(has_pane(M)), shadow)
+    return clamp.(t, 0.0f0, 1.0f0)
 end
+
+"""Whether shadow rays pass `material`, as `push!` stores it, straight through its glass (`clear_pane`)."""
+clear_pane(::Material) = false
+clear_pane(material::ShaderMaterial{ShaderGraph}) = any(clear_pane, material.program.closures)
 
 @propagate_inbounds function guide_material(mat::ShaderMaterial{P, A, M}, materials, tfc, ::Val{D}) where {P, A, M <: Tuple, D}
     sc = ShaderContext(tfc, tfc.n, Vec3f(0), Vec3f(0), Vec3f(0), tfc.n, 1.0f0, Vec3f(0), Point2f(0))

@@ -223,6 +223,7 @@ struct VPMaterialEvalWorkItem
 
     # Medium transition info
     current_medium::SetKey     # Medium ray was traveling through
+    ray_type::UInt8            # The `Visibility` bit the ray came with
 end
 
 # Note: Constructor from VPHitSurfaceWorkItem is defined after VPHitSurfaceWorkItem struct
@@ -367,6 +368,7 @@ struct VPHitSurfaceWorkItem
 
     # Medium info
     current_medium::SetKey
+    ray_type::UInt8
 end
 
 # Constructor from VPRayWorkItem with hit geometry.
@@ -387,7 +389,7 @@ function VPHitSurfaceWorkItem(
         work.depth, work.eta_scale,
         work.specular_bounce, work.any_non_specular_bounces,
         work.prev_intr_p, work.prev_intr_n,
-        work.medium_idx,
+        work.medium_idx, work.ray_type,
     )
 end
 
@@ -404,6 +406,6 @@ function VPMaterialEvalWorkItem(work::VPHitSurfaceWorkItem, wo::Vec3f, material_
         work.depth, work.eta_scale,
         work.specular_bounce, work.any_non_specular_bounces,
         work.prev_intr_p, work.prev_intr_n,
-        work.current_medium
+        work.current_medium, work.ray_type
     )
 end

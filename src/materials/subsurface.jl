@@ -141,13 +141,13 @@ end
     VPMaterialEvalWorkItem(w.pi, w.ps, w.clearance, w.n, w.dpdu, w.dpdv, w.time, w.ns, w.dpdus, w.dpdvs, w.uv, w.face_idx, w.bary,
                            w.wo, w.material_idx, w.interface, w.lambda, w.pixel_index, beta, w.r_u, w.r_l, w.depth,
                            w.eta_scale, w.specular_bounce, w.any_non_specular_bounces, w.prev_intr_p, w.prev_intr_n,
-                           w.current_medium)
+                           w.current_medium, w.ray_type)
 
 @inline _at_exit(w::VPMaterialEvalWorkItem, geom, face_idx::UInt32, bary, beta::SpectralRadiance) =
     VPMaterialEvalWorkItem(geom.pi, geom.ps, geom.clearance, geom.n, geom.dpdu, geom.dpdv, w.time, geom.ns, geom.dpdus, geom.dpdvs,
                            geom.uv, face_idx, bary, geom.ns, w.material_idx, w.interface, w.lambda, w.pixel_index, beta,
                            w.r_u, w.r_l, w.depth, w.eta_scale, false, true, w.prev_intr_p, w.prev_intr_n,
-                           w.current_medium)
+                           w.current_medium, w.ray_type)
 
 """Cycles' `subsurface_entry_bounce`: a GGX refraction of the view into the surface."""
 @inline function subsurface_entry(p::WalkParams, wo::Vec3f, u::Point2f)

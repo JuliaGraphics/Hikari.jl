@@ -88,14 +88,17 @@ for GPU-compatible dispatch. Created during scene building from `MediumInterface
 - `inside`: SetKey for inside medium (invalid = vacuum)
 - `outside`: SetKey for outside medium (invalid = vacuum)
 - `shadows`: how shadow rays treat the surface (see `MediumInterface`)
+- `pane`: whether the material is thin glass that shadow rays pass (`clear_pane`)
 """
 struct MediumInterfaceIdx
     material::SetKey
     inside::SetKey
     outside::SetKey
     shadows::Float32
+    pane::Bool
 end
-MediumInterfaceIdx(material::SetKey, inside::SetKey, outside::SetKey) = MediumInterfaceIdx(material, inside, outside, 0f0)
+MediumInterfaceIdx(material::SetKey, inside::SetKey, outside::SetKey, shadows = 0f0) =
+    MediumInterfaceIdx(material, inside, outside, shadows, false)
 
 """Check if this interface represents a medium transition"""
 @propagate_inbounds function is_medium_transition(mi::MediumInterfaceIdx)

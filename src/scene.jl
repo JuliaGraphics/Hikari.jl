@@ -240,8 +240,10 @@ Push `medium`'s material and both media and return the keys they got: what
 the batched `push_interfaces!` both build interfaces with this.
 """
 function interface_key(scene::Scene, medium::MediumInterface)
-    mat_idx = push!(scene.materials, resolve_material(scene, surface_material(medium.material)))
-    return MediumInterfaceIdx(mat_idx, push!(scene, medium.inside), push!(scene, medium.outside), medium.shadows)
+    material = surface_material(medium.material)
+    mat_idx = push!(scene.materials, resolve_material(scene, material))
+    return MediumInterfaceIdx(mat_idx, push!(scene, medium.inside), push!(scene, medium.outside), medium.shadows,
+                              clear_pane(material))
 end
 interface_key(scene::Scene, material::Material) = interface_key(scene, MediumInterface(material))
 
@@ -318,14 +320,15 @@ stuffed whole into the surface slot. A side it leaves out (`inside = nothing`, a
 vacates the slot that side had.
 """
 store_interface!(scene::Scene, mi::MediumInterfaceIdx, medium::Medium) =
-    MediumInterfaceIdx(mi.material, store_medium!(scene, mi.inside, medium), mi.outside, mi.shadows)
+    MediumInterfaceIdx(mi.material, store_medium!(scene, mi.inside, medium), mi.outside, mi.shadows, mi.pane)
 
 store_interface!(scene::Scene, mi::MediumInterfaceIdx, material::Material) =
-    MediumInterfaceIdx(store_surface!(scene, mi.material, material), mi.inside, mi.outside, mi.shadows)
+    MediumInterfaceIdx(store_surface!(scene, mi.material, material), mi.inside, mi.outside, mi.shadows,
+                       clear_pane(surface_material(material)))
 
 store_interface!(scene::Scene, mi::MediumInterfaceIdx, new::MediumInterface) =
     MediumInterfaceIdx(store_surface!(scene, mi.material, new.material), store_medium!(scene, mi.inside, new.inside),
-                       store_medium!(scene, mi.outside, new.outside), new.shadows)
+                       store_medium!(scene, mi.outside, new.outside), new.shadows, clear_pane(surface_material(new.material)))
 
 """`medium` stored in place of the medium under `key` (`Raycore.store!`); `nothing` vacates it."""
 store_medium!(scene::Scene, key::SetKey, medium::Medium) = Raycore.store!(scene.media, key, medium)

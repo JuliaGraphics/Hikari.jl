@@ -124,7 +124,8 @@ const CYCLES_REFERENCE = Dict(
     "principled_ggx_metal" => ((0.22274090, 0.22281086, 0.22279365), 0.015),
     "principled_ggx_glass" => ((0.15995931, 0.16005724, 0.16008982), 0.015),
     "principled_ggx_layers" => ((0.15302282, 0.15357069, 0.15434407), 0.015),
-    "principled_ggx_thin_wall" => ((0.15530299, 0.15530478, 0.15530537), 0.015),
+    # From Blender 5.3.1: 5.3 corrected how rough thin glass lets light through (3.7 % less here).
+    "principled_ggx_thin_wall" => ((0.14955635, 0.14955816, 0.14955927), 0.015),
     "principled_ggx_emission" => ((0.44318060, 0.44318746, 0.44319098), 0.015),
     "principled_ggx_subsurface" => ((0.26079181, 0.26118074, 0.26121715), 0.015),
     # Thin-film interference evaluated spectrally differs by 2% red from Cycles RGB.

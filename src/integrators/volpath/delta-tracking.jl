@@ -298,8 +298,8 @@ end
             wo = -ray_d
             accumulate_arealight_hit!(pixel_L, lights, rgb2spec_table,
                 bvh_nodes, light_to_bit_trail, num_infinite_lights, num_bvh_lights,
-                arealight_id, geom.n, geom.uv, wo,
-                work, beta, r_u, r_l, Raycore.area(primitive), work.t_max)
+                arealight_id, geom.pi, geom.n, geom.uv, wo,
+                work, beta, r_u, r_l, Raycore.area(primitive))
             # Null-material surface (pbrt `Material "interface"` / nullptr): no BSDF,
             # so no shading kernel to go to. After its emission, the ray goes on at
             # the same depth with the medium swapped, as in the trace.

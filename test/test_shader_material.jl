@@ -308,11 +308,11 @@ end
     end
 
     @testset "thin glass roughens two refractions and samples transmission" begin
-        # Cycles 5.2.1: alpha * sqrt(3.4 * (eta - 1) * (eta - 0.5)^2 / eta^3).
-        # Missing the square root narrowed a rough sheet and lost 4% in the scene comparison.
+        # Cycles 5.3: alpha * 3.4 * (eta - 1) * (eta - 0.5)^2 / eta^3. Up to 5.2 it took the square
+        # root of the factor, which is for roughness, not for alpha, its square.
         for eta in (1.0, 1.1, 1.5, 2.5), roughness in (0.0, 0.3, 0.6, 1.0)
             through = last(lobes(Hikari.Principled(thin_wall = true, transmission_weight = 1, ior = eta, roughness = roughness)))
-            expected = clamp(roughness^2 * sqrt(3.4 * (eta - 1) * (eta - 0.5)^2 / eta^3), 0, 1)
+            expected = clamp(roughness^2 * 3.4 * (eta - 1) * (eta - 0.5)^2 / eta^3, 0, 1)
             @test through.lobe.alpha_x ≈ expected atol = 1e-7
             @test through.lobe.alpha_x == through.lobe.alpha_y
         end

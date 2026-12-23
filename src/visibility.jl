@@ -16,7 +16,8 @@ Which rays see a mesh or a light, as Blender's Ray Visibility panels.
 For a mesh, `camera = false` hides it from rays leaving the camera while reflections,
 refractions and diffuse bounces still see it, and `shadow = false` stops it casting shadows.
 A ray's type is the lobe it was sampled from: a reflection off a diffuse lobe is diffuse,
-any other reflection glossy, and any transmission transmission.
+any other reflection glossy, and any transmission transmission. A bounced ray that goes on
+through a clear pane, or through glass that passes shadow rays, keeps its type.
 
 For a light (`push!(scene, light; visibility)`), and for an emissive mesh, a hidden ray type
 is the light that type of scattering does not receive: a surface lit by a light hidden from
